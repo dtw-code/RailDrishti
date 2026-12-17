@@ -462,6 +462,19 @@ def assess_journey(
         result["warnings"] = warnings + ["live tracking is stale"]
         return _guard_regression(result, previous)
 
+    # ---- the timetable itself already misses the deadline -----------------
+    # No observation can rescue this, and a recovery-based message would be
+    # actively misleading: the issue is the schedule, not the delay. Tier 1
+    # already frames this correctly (the T1.4 fix), so defer to it and keep the
+    # observation attached for transparency.
+    if t1["status"] == "impossible":
+        result["observation"] = obs_meta
+        result["change_reason"] = (
+            "this train is scheduled to arrive after your deadline even when "
+            "it runs on time, so its current progress does not change the "
+            "verdict")
+        return _guard_regression(result, previous)
+
     # ---- Tier 2: observation-conditioned risk -----------------------------
     est = store.estimate(train_number, dest_code, observation.station_code,
                          float(observation.delay_min), observation.kind)

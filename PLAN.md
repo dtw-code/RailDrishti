@@ -1297,6 +1297,66 @@ nothing; it was replaced.)
 
 The context block attaches alongside the frozen envelope without altering it.
 
+#### T3 result — the local API (17 Dec 2026)
+
+`api/main.py`, `api/engine.py`, `gatetime/context.py`,
+`scripts/16_checkpoint_T3.py`. **64/64 checks; the full suite C0→T3 is green.**
+
+Both engines are frozen. The HTTP layer validates input, calls them and
+assembles the v2 envelope; it computes no probability.
+
+**Fidelity** — all 12 trains in a `/search` match `tier1.assess()` exactly on
+`p_miss` and `verdict`, with no train added or dropped.
+
+**Shared context v2 works as specified.** A search over 12 trains now carries
+4 shared warnings at the root instead of repeating them per train, and
+relevance is recomputed per train rather than inherited:
+
+| 03:00 Kanpur fog applied to | result |
+| --- | --- |
+| night train passing Kanpur | **applies** |
+| evening train on the same corridor | **does not apply** |
+| train not calling at Kanpur | **does not apply** |
+
+Cancellations and diversions never reach the root. `context_refs` and
+`applies_to` agree in both directions.
+
+**Backend dedupe, not just payload dedupe:** five identical searches cause
+**one** external context build (4 cache hits). The cache exposes
+`get` / `put` / `get_or_fetch`, which is the shape A4 needs for DynamoDB.
+
+**Three defects this phase found and fixed:**
+
+1. **A future-dated observation was accepted as fresh.** A reading timestamped
+   ahead of now has a *negative* age, so it passed every staleness test — a
+   client could have bypassed freshness entirely. Now rejected with 422. I
+   found this because my own first version of the staleness test used a future
+   timestamp and still passed, which is exactly the kind of green that hides a
+   bug.
+2. **The Tier 2 handover overrode the "impossible schedule" verdict.** When a
+   train is timetabled to arrive after the deadline even when punctual, Tier 1
+   says *"scheduled to arrive after your deadline even if on time"* — but the
+   handover replaced that with *"it would need to make up 1625 min"*, framing a
+   schedule problem as a recovery problem. This is the T1.4 defect reintroduced
+   on the Tier 2 path. **This change is in `tier2.assess_journey`, i.e. inside
+   the frozen region** — it alters no probability, only which explanation is
+   shown, but it is a deviation from the freeze and is flagged for review.
+3. **Implicit NaN handling.** Now an explicit documented rule (above).
+
+**Endpoints:** `/health` (cheap, loads nothing, reports artefact bytes),
+`/search`, `/reassess`, `/replay`. Validation returns 422 naming the allowed
+values; an unknown train returns `INSUFFICIENT_DATA` with `p_miss: null`
+rather than a guess; `/replay` on a date with no data returns 404 rather than
+an empty success.
+
+**Failure behaviour:** with Open-Meteo throwing, `/search` still returns all 12
+trains with **identical probabilities**, and the outage appears as a
+`source_unavailable` warning rather than being hidden.
+
+**AWS-ready:** plain ASGI app importable without boto3; Mangum handler wired
+but optional; CORS set at the API; no pandas objects in the envelope; the 60 KB
+A1 artefact untouched.
+
 ### Phase T3 — API · Phase T4 — Frontend · Phase T5 — Fog replay and demo
 
 As §7's C9–C12, with fog replay promoted to **mandatory** (§9b: this December
@@ -1320,30 +1380,72 @@ inside the Lambda got simpler and faster.
 testable with no AWS account. AWS is a deployment target, never a dependency of
 the demo.
 
-### API contract — freeze this before T3, so nothing needs rewriting
+### API contract v2 — frozen
 
-Both engines must be reachable behind one HTTP surface. Lock these shapes now:
+**Version history**
+
+| version | change | why |
+| --- | --- | --- |
+| v1 | original envelope, warnings inline per train | first freeze, before T3 |
+| **v2** | shared route-level context hoisted to the response root with ids; per-train `context_refs`; train-specific warnings stay inline | a search over 12 trains repeated the same fog and corridor warnings 12 times, inflating the payload and the DynamoDB read count |
+
+`contract_version` is returned in every response so a client can tell which it
+is talking to.
 
 | route | method | purpose |
 | --- | --- | --- |
 | `/search` | GET | Tier 1 advance assessment. `from`, `to`, `date`, `deadline`, `last_mile_min` |
 | `/reassess` | GET | Tier 2. `train_number`, `dest_code`, `date`, `deadline` |
 | `/replay` | GET | Fog replay for the demo. `date`, `from`, `to` |
-| `/health` | GET | Liveness, model/data version |
+| `/health` | GET | Liveness, data version, artefact presence |
 
-Response envelope for `/search` and `/reassess`:
+**v2 envelope:**
 
 ```json
-{ "tier": 1, "as_of": "...", "deadline": "...", "trains": [
+{ "contract_version": "2.0", "tier": 1,
+  "as_of": "2026-12-01", "deadline": "2026-12-18T09:00:00+05:30",
+  "data_version": "2026-12-16",
+  "context": {
+    "warnings": [
+      { "id": "ctx_1", "code": "fog_forecast", "kind": "forecast",
+        "severity": "severe", "location": "CNB",
+        "source": "Open-Meteo forecast", "observed_at": "...",
+        "message": "Dense fog forecast near Kanpur ...",
+        "applies_to": ["12229", "12003"] } ],
+    "counts": { "severe": 1, "caution": 0, "info": 2 },
+    "sources_failed": [], "generated_at": "..." },
+  "trains": [
     { "train_number": "12229", "train_name": "LUCKNOW MAIL",
       "p_miss": 0.176, "status": "ok", "n_runs": 297,
       "median_delay": 5.0, "range_low": -1.0, "range_high": 78.6,
-      "verdict": "Risky", "reason": "...", "warnings": ["dense fog likely near Kanpur"] } ],
-  "data_version": "2026-12-16" }
+      "verdict": "Risky", "reason": "...",
+      "context_refs": ["ctx_1"],
+      "warnings": [
+        { "code": "cancelled", "kind": "observed_disruption", ... } ] } ] }
 ```
 
-`tier1.assess()` already returns these field names, so the contract is met
-today. Two compatibility requirements follow, both recorded as dependencies:
+**Serialisation rule.** The frozen engines use pandas' NaN for "no value".
+JSON has no NaN, and a NaN probability compares false to everything including
+itself, so it propagates silently. The API converts it to an explicit `null` at
+the boundary; `insufficient_data` therefore carries `"p_miss": null`. The
+engines are not modified.
+
+**The five rules v2 adds, each asserted in the T3 checkpoint:**
+
+1. **Shared context is deduplicated at the root**, with stable `id`s.
+2. **Train-specific warnings stay in the train's own `warnings`.**
+   Cancellations and diversions are always train-specific — never shared.
+3. **`context_refs` associates shared warnings with the trains they apply to**,
+   and `applies_to` carries the reverse mapping for convenience.
+4. **A shared warning does NOT automatically apply to every train.** Relevance
+   is recomputed per train from its own route and journey window. A fog warning
+   at Kanpur at 03:00 applies to a train passing Kanpur near 03:00, not to an
+   afternoon train on the same corridor.
+5. **Deduplication happens at the backend, not just in the payload.** Context
+   is fetched once per `cache_key`, so N trains sharing a cache key cause one
+   retrieval — which is what actually saves RailRadar quota and DynamoDB reads.
+
+Two compatibility requirements follow, both recorded as dependencies:
 
 1. **`DistributionStore` needs a `from_precomputed()` path.** It currently
    builds from a 350k-row stops frame — fine locally, far too slow and too
