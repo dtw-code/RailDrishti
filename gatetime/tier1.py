@@ -1,0 +1,239 @@
+"""Tier 1 — empirical advance planning (>=72 h before departure).
+
+No model. Validation showed a per-train empirical exceedance rate beats a
+trained classifier on Brier at every threshold (PLAN.md 9c), so this tier is
+pure statistics over that train's own past runs at that destination.
+
+Everything here is computed from runs strictly BEFORE the date being planned,
+so it is honest about what was knowable.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, asdict
+from datetime import date
+
+import numpy as np
+import pandas as pd
+
+from . import config
+
+# Quantiles kept for the displayed arrival range.
+Q = [0.1, 0.25, 0.5, 0.75, 0.9]
+
+# Below this many prior runs we refuse to give a number (T1.3).
+MIN_RUNS = config.MIN_RUNS_FOR_VERDICT
+
+# Laplace / Jeffreys smoothing for exceedance rates on small samples.
+SMOOTH_A = 0.5
+SMOOTH_B = 0.5
+
+
+@dataclass
+class Distribution:
+    """A train's empirical arrival-delay distribution at one destination."""
+
+    train_number: str
+    train_name: str
+    dest_code: str
+    n_runs: int
+    delays: np.ndarray = field(repr=False)
+    quantiles: dict[float, float] = field(default_factory=dict)
+    cancel_rate: float | None = None
+    sufficient: bool = True
+
+    @property
+    def median(self) -> float | None:
+        return self.quantiles.get(0.5)
+
+    @property
+    def p90(self) -> float | None:
+        return self.quantiles.get(0.9)
+
+    def exceedance(self, minutes: float) -> float:
+        """Smoothed empirical P(arrival delay > `minutes`).
+
+        Jeffreys smoothing keeps a train with 12 clean runs from claiming a 0%
+        risk, which would be the single most misleading number this app could
+        show a student.
+        """
+        if self.n_runs == 0:
+            return float("nan")
+            # caller must check `sufficient` first
+        k = float((self.delays > minutes).sum())
+        return (k + SMOOTH_A) / (self.n_runs + SMOOTH_A + SMOOTH_B)
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d.pop("delays")
+        d["median"] = self.median
+        d["p90"] = self.p90
+        return d
+
+
+# --------------------------------------------------------------------------
+# T1.1 — the distribution store
+# --------------------------------------------------------------------------
+
+class DistributionStore:
+    """Per-(train, destination) empirical distributions, built once from history.
+
+    `as_of` fixes the knowledge cutoff: only runs that started strictly before
+    it are used, which is what makes an advance prediction honest.
+    """
+
+    def __init__(self, runs: pd.DataFrame, as_of: date | None = None,
+                 lookback_days: int | None = 540):
+        df = runs.copy()
+        df["start_date"] = pd.to_datetime(df["start_date"])
+        if as_of is not None:
+            df = df[df["start_date"] < pd.Timestamp(as_of)]
+        if lookback_days:
+            cut = df["start_date"].max() - pd.Timedelta(days=lookback_days)
+            df = df[df["start_date"] >= cut]
+        self.as_of = as_of
+        self._runs = df
+        # Cancellations only exist in the daily-collection config (PLAN.md 1),
+        # so a cancellation rate is only meaningful where that data reaches.
+        self._cancel_src = df[df["source_config"] == "daily"]
+        self._completed = df[df["target_delay_min"].notna()]
+
+    def get(self, train_number: str, dest_code: str) -> Distribution:
+        m = self._completed
+        sel = m[(m["train_number"] == train_number)
+                & (m["dest_code"] == dest_code)]
+        delays = sel["target_delay_min"].to_numpy(dtype=float)
+        n = len(delays)
+
+        name = sel["train_name"].iloc[0] if n else train_number
+        q = {k: float(np.quantile(delays, k)) for k in Q} if n else {}
+
+        c = self._cancel_src
+        csel = c[(c["train_number"] == train_number)
+                 & (c["dest_code"] == dest_code)]
+        cancel = (float((csel["status"] == "cancelled").mean())
+                  if len(csel) >= 5 else None)
+
+        return Distribution(
+            train_number=train_number, train_name=str(name),
+            dest_code=dest_code, n_runs=n, delays=delays, quantiles=q,
+            cancel_rate=cancel, sufficient=n >= MIN_RUNS,
+        )
+
+    def available(self) -> pd.DataFrame:
+        """Which (train, destination) pairs have enough history to score."""
+        g = (self._completed.groupby(["train_number", "dest_code"])
+             .agg(n_runs=("target_delay_min", "size"),
+                  train_name=("train_name", "first"))
+             .reset_index())
+        g["sufficient"] = g["n_runs"] >= MIN_RUNS
+        return g.sort_values("n_runs", ascending=False)
+
+
+# --------------------------------------------------------------------------
+# T1.2 — deadline exceedance for an arbitrary user deadline
+# --------------------------------------------------------------------------
+
+def minutes_of_slack(scheduled_arrival: pd.Timestamp,
+                     deadline: pd.Timestamp,
+                     last_mile_min: int = 0) -> float:
+    """How much delay the trip can absorb and still make the deadline.
+
+    Negative slack means the train cannot make it even perfectly on time.
+    """
+    return (deadline - pd.Timestamp(scheduled_arrival)).total_seconds() / 60 \
+        - last_mile_min
+
+
+def deadline_risk(dist: Distribution, slack_min: float) -> dict:
+    """P(missing the deadline), from the empirical CDF.
+
+    Monotone by construction: tightening the deadline cannot lower the risk.
+    """
+    if not dist.sufficient:
+        return {"status": "insufficient_data", "n_runs": dist.n_runs,
+                "p_miss": None,
+                "message": f"only {dist.n_runs} past runs at this station"}
+    if slack_min < 0:
+        return {"status": "impossible", "n_runs": dist.n_runs, "p_miss": 1.0,
+                "message": "scheduled arrival is already after the deadline"}
+    return {"status": "ok", "n_runs": dist.n_runs,
+            "p_miss": round(dist.exceedance(slack_min), 4),
+            "slack_min": round(slack_min, 1)}
+
+
+# --------------------------------------------------------------------------
+# T1.4 — verdict and comparison across the trains in one search
+# --------------------------------------------------------------------------
+
+SAFE, RISKY, AVOID = "Safe", "Risky", "Don't take"
+
+
+def verdict(p_miss: float | None, dist: Distribution,
+            status: str = "ok") -> tuple[str, str]:
+    """Verdict plus the single reason that drove it."""
+    if p_miss is None:
+        return ("Not enough data",
+                f"only {dist.n_runs} past runs at {dist.dest_code}")
+    if status == "impossible":
+        # Nothing to do with reliability: the timetable alone misses the
+        # deadline, so quoting past performance here would be misleading.
+        return (AVOID, "scheduled to arrive after your deadline even if on time")
+
+    if p_miss <= 0.10:
+        v = SAFE
+    elif p_miss <= 0.35:
+        v = RISKY
+    else:
+        v = AVOID
+
+    med, p90 = dist.median, dist.p90
+    if p_miss > 0.35 and p90 is not None and p90 > 180:
+        why = f"on a bad night it has arrived over {int(p90)} min late"
+    elif med is not None and med > 45:
+        why = f"usually about {int(med)} min late"
+    elif dist.cancel_rate and dist.cancel_rate > 0.05:
+        why = f"cancelled on {dist.cancel_rate:.0%} of recent runs"
+    elif p_miss <= 0.10 and med is not None:
+        why = f"typically {int(med)} min late, well inside your buffer"
+    else:
+        why = f"missed this buffer on about {p_miss:.0%} of past runs"
+    return v, why
+
+
+def assess(store: DistributionStore, candidates: pd.DataFrame,
+           deadline: pd.Timestamp, last_mile_min: int = 0) -> pd.DataFrame:
+    """Score every candidate train for one search.
+
+    `candidates` needs train_number, dest_code and sched_arrival.
+    """
+    out = []
+    for row in candidates.itertuples():
+        dist = store.get(row.train_number, row.dest_code)
+        slack = minutes_of_slack(row.sched_arrival, deadline, last_mile_min)
+        risk = deadline_risk(dist, slack)
+        v, why = verdict(risk["p_miss"], dist, risk["status"])
+        out.append({
+            "train_number": row.train_number,
+            "train_name": dist.train_name,
+            "dest_code": row.dest_code,
+            "sched_arrival": row.sched_arrival,
+            "slack_min": round(slack, 1),
+            "p_miss": risk["p_miss"],
+            "status": risk["status"],
+            "n_runs": dist.n_runs,
+            "median_delay": dist.median,
+            "p90_delay": dist.p90,
+            "range_low": dist.quantiles.get(0.1),
+            "range_high": dist.quantiles.get(0.9),
+            "cancel_rate": dist.cancel_rate,
+            "verdict": v,
+            "reason": why,
+        })
+    df = pd.DataFrame(out)
+    if df.empty:
+        return df
+    # Rank: scoreable trains by risk, then by how much buffer they leave.
+    df["_sort"] = df["p_miss"].fillna(9.0)
+    return (df.sort_values(["_sort", "slack_min"], ascending=[True, False])
+            .drop(columns="_sort").reset_index(drop=True))

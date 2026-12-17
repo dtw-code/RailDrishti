@@ -907,6 +907,137 @@ quote §9b's −10.6 MAE as an advance-planning result.
 
 ---
 
+## 9d. Tier 2 validation — the ML model loses here too (17 Dec 2026)
+
+`scripts/10_tier2_validation.py`. **Disclosure: December 2026 has already been
+used for model selection** (dropping segment features, dropping corridor
+history, choosing congestion), so every December number below is optimistic.
+No untouched holdout remains in this dataset.
+
+### 1. Congestion on Brier and calibration, not just MAE
+
+Target P(>60 min), isotonic fitted on Oct–Nov only:
+
+| horizon | AUC | Brier | ECE | ΔBrier |
+| --- | --- | --- | --- | --- |
+| no congestion | 0.790 | 0.193 | 0.087 | — |
+| + 72 h | **0.799** | 0.187 | 0.073 | −0.006 |
+| + 24 h | 0.783 | 0.190 | **0.058** | −0.003 |
+| + 6 h | 0.788 | **0.185** | 0.066 | −0.008 |
+| + 1 h | 0.788 | 0.189 | 0.079 | −0.004 |
+
+Brier and ECE improve at every horizon — but by **0.003–0.008**, and **AUC is
+non-monotone** (72 h best, 24 h worst). That is noise around a tiny effect, not
+a horizon-ordered signal.
+
+**Decision: congestion does NOT earn a numerical risk adjustment at any
+horizon.** It stays a displayed context signal, like fog. Revisit when a second
+winter of daily-collection data exists. This is the conservative reading of
+"only activate where probability improvements are validated".
+
+### 2. The live model loses to persistence — decisively
+
+129 eligible December runs, identical sample for every estimator.
+
+**Point prediction (MAE, minutes):**
+
+| estimator | MAE |
+| --- | --- |
+| persistence (delay stays as-is) | 18.44 |
+| **empirical remaining delay (per-train)** | **17.26** |
+| Tier 1 per-train median (no live) | 41.22 |
+| LIVE ML model | 33.31 |
+
+**The LIVE model is nearly twice as bad as doing nothing.** This also corrects
+§9c: that section's "LIVE MAE 52.3 vs 70.3" was measured against a
+*history+season model*, not against persistence. Against the right baseline the
+model loses badly.
+
+**Probability of arriving >60 min late:**
+
+| estimator | AUC | Brier | ECE |
+| --- | --- | --- | --- |
+| persistence hard rule | 0.875 | **0.044** | **0.010** |
+| **empirical conditional on current delay** | 0.945 | 0.047 | 0.066 |
+| Tier 1 per-train empirical | 0.766 | 0.137 | 0.063 |
+| LIVE model raw | **0.963** | 0.079 | 0.117 |
+| LIVE model calibrated | 0.953 | 0.058 | 0.044 |
+
+The model wins on **discrimination** (AUC 0.95–0.96) but loses on **Brier and
+calibration** to both simple baselines. Once a train is 80 minutes down at
+Kanpur, the answer is close to deterministic, and persistence captures that
+almost perfectly.
+
+**Decision: Tier 2 in-journey is empirical too** — current delay plus a
+per-train empirical remaining-delay distribution. No ML model.
+Caveat: n=129. Small.
+
+### 3. The 46% in-journey coverage is routing, not data quality
+
+47% of corridor runs call at Kanpur at all; of those stop records, 86% carry an
+actual arrival time. Coverage by destination:
+
+| destination | runs | calls at CNB |
+| --- | --- | --- |
+| NDLS | 2,417 | 53% |
+| ANVT | 2,895 | 48% |
+| DLI | 808 | 24% |
+| NZM | 10 | 0% |
+
+**Fix: choose the cutoff station per route** — the last station with a reported
+time before the destination — rather than hard-coding Kanpur.
+
+### 4. Tier continuity
+
+Mean |Tier 1 − Tier 2| = 0.219, correlation 0.412, and **22.5% of runs disagree
+by more than 0.3**. That is correct behaviour — Tier 2 knows the train is
+already late — but the UI must *explain* the change ("was 18%, now 71%: this
+train left Kanpur 80 minutes down"), never silently swap one number for another.
+
+### Consequence: GateTime is a statistical engine, not an ML product
+
+At **both** tiers the empirical baseline beat the trained model. That is the
+honest finding, it is consistent, and it makes the build dramatically smaller.
+LightGBM stays in the repo for the ablation evidence — which is itself a strong
+judging story — but **does not serve predictions**.
+
+---
+
+## 11. Phased build plan
+
+Each phase ends at a checkpoint with a pass test. **Do not start a phase before
+the previous checkpoint is green.** Phases T1 and T2 replace the model work in
+§7's C5–C8, which the validation above retired.
+
+### Phase T1 — Tier 1 empirical advance engine
+
+| | |
+| --- | --- |
+| **T1.1** | Per-train delay distribution store: for a (train, destination), the empirical quantiles and exceedance rates from prior runs. *Pass:* returns a distribution for 20503/NDLS; a unit test pins the values |
+| **T1.2** | Deadline exceedance for an arbitrary user deadline, by interpolating the empirical CDF. *Pass:* P is monotone as the deadline tightens; P=0 at +∞, P→1 at −∞ |
+| **T1.3** | Sample-size policy: Laplace smoothing, and "not enough data" below 10 prior runs. *Pass:* a train with 3 runs returns `insufficient_data`, never a number |
+| **T1.4** | Reliability comparison + verdict across trains for one search. *Pass:* ranks 4 demo trains, each with a reason string |
+
+### Phase T2 — Tier 2 dynamic reassessment
+
+| | |
+| --- | --- |
+| **T2.1** | Per-route cutoff station selection (fixes the 47% coverage). *Pass:* ≥80% of runs get a usable cutoff |
+| **T2.2** | Empirical remaining-delay distribution given current delay. *Pass:* beats persistence on the eligible December sample |
+| **T2.3** | Tier handover with an explanation string. *Pass:* a changed verdict always carries a reason naming the cause |
+| **T2.4** | Fog and congestion as **context warnings only** — no numerical adjustment. *Pass:* removing a warning never changes a probability |
+
+### Phase T3 — API · Phase T4 — Frontend · Phase T5 — Fog replay and demo
+
+As §7's C9–C12, with fog replay promoted to **mandatory** (§9b: this December
+has 5 fog-hours against last December's 450, so a live demo shows no fog).
+
+**Priority order, per the brief:** advance planning first, then pre-departure
+reassessment, then in-journey. Continuous live tracking is explicitly last and
+may be cut.
+
+---
+
 ## 10. What makes this win, in one paragraph
 
 Judging is Idea & impact · Built on AWS · Design & usability · Execution ·
