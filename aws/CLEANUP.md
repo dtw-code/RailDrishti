@@ -20,13 +20,60 @@ Then confirm nothing is left:
 aws resourcegroupstaggingapi get-resources --tag-filters Key=Project,Value=GateTime --region ap-southeast-2 --profile gatetime
 ```
 
-Budgets are free and are deliberately NOT torn down with the app. Remove them
-only when you are finished with the account:
+**Every resource must carry `Project=GateTime`** so the tag query above is a
+reliable completeness check. A resource created without that tag will not show
+up and will be missed.
+
+---
+
+## What exists right now
+
+| resource | created | teardown |
+| --- | --- | --- |
+| S3 bucket `gatetime-artefacts-801356803040` (4 objects, 8.5 MB) | A1, 18 Dec 2026 | the two `s3` lines above |
+| IAM role `GateTimeDeployRole` | A1, 18 Dec 2026 | see *Identity* below |
+| IAM policy `GateTimeDeployPolicy` | A1, 18 Dec 2026 | see *Identity* below |
+| Budget `GateTime-ZeroSpend-NetCharges` ($0.01) | A0 | deliberately kept |
+| Budget `GateTime-Gross50-ExcludingCredits` ($20 — the name is stale) | A0, reduced at A1 | deliberately kept |
+| Account-level S3 Block Public Access | A1, 18 Dec 2026 | deliberately kept |
+
+Nothing from A2–A7 exists yet. The `amplify`, `apigatewayv2`, `lambda`,
+`dynamodb` and `logs` lines above are written in advance and will no-op until
+those checkpoints run.
+
+**The S3 teardown has been tested.** At A1 the two `s3` lines were run against a
+disposable `gatetime-artefacts-801356803040-teardown-probe` bucket holding two
+objects: objects removed, bucket removed, absent from `list-buckets`
+afterwards. The order matters — `delete-bucket` fails on a bucket that still
+holds objects.
+
+## Identity
+
+Deployment and teardown run through `GateTimeDeployRole`, not the sign-in role.
+Remove it only when you are finished with the account, and in this order:
+
+```powershell
+aws iam detach-role-policy --role-name GateTimeDeployRole --policy-arn arn:aws:iam::801356803040:policy/GateTimeDeployPolicy --profile gatetime
+```
+
+```powershell
+aws iam delete-role --role-name GateTimeDeployRole --profile gatetime
+```
+
+```powershell
+aws iam delete-policy --policy-arn arn:aws:iam::801356803040:policy/GateTimeDeployPolicy --profile gatetime
+```
+
+## What is deliberately NOT torn down
+
+Budgets are free and are the backstop; account-level S3 Block Public Access is
+free and only ever tightens. Remove the budgets only when you are finished with
+the account:
 
 ```powershell
 aws budgets delete-budget --account-id 801356803040 --budget-name GateTime-ZeroSpend-NetCharges --profile gatetime
 ```
 
-**Every resource must carry `Project=GateTime`** so the tag query above is a
-reliable completeness check. A resource created without that tag will not show
-up and will be missed.
+```powershell
+aws budgets delete-budget --account-id 801356803040 --budget-name GateTime-Gross50-ExcludingCredits --profile gatetime
+```

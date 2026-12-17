@@ -533,3 +533,61 @@ def _guard_regression(new: dict, previous: dict | None) -> dict:
             kept["superseded_by_fallback"] = False
             return kept
     return new
+
+
+# --------------------------------------------------------------------------
+# A1 — loading the compact artefact `to_frame` exports
+# --------------------------------------------------------------------------
+#
+# `RemainingStore.__init__` merges 6,000 runs against the cutoff table and
+# quantiles every group; `to_frame` has always written the result out. This is
+# the other half: reading it back so a Lambda serves lookups only.
+#
+# It does NOT reimplement the back-off chain. The frame rebuilds the same three
+# lookup structures and `estimate` -- the frozen method -- runs over them
+# unchanged, so train -> station+bucket -> global behaves identically by
+# construction rather than by a second implementation agreeing.
+
+GRID_COLUMNS = [f"q{int(p * 100):02d}" for p in GRID]
+
+
+def from_frame(source, as_of=None) -> "RemainingStore":
+    """Rebuild a `RemainingStore` from `to_frame`'s output (checkpoint A1)."""
+    frame = source if isinstance(source, pd.DataFrame) else pd.read_parquet(source)
+    missing = [c for c in GRID_COLUMNS if c not in frame.columns]
+    if missing:
+        raise ValueError(f"artefact is missing {len(missing)} grid columns, "
+                         f"first {missing[0]} — exported by a different GRID?")
+
+    store = RemainingStore.__new__(RemainingStore)
+    store.as_of = as_of
+    store._by_train = {}
+    store._by_pooled = {}
+    store._global = None
+    store._n_source = 0
+
+    for r in frame.itertuples():
+        grid = np.array([getattr(r, c) for c in GRID_COLUMNS], dtype=float)
+        n = int(r.n)
+        if r.level == "train":
+            store._by_train[(str(r.k1), str(r.k2), str(r.k3))] = (grid, n)
+        elif r.level == "station+bucket":
+            store._by_pooled[(str(r.k1), str(r.k2))] = (grid, n)
+        elif r.level == "global":
+            store._global = (grid, n)
+            store._n_source = n
+        else:
+            raise ValueError(f"unknown back-off level {r.level!r}")
+
+    if store._global is None:
+        # Without it there is no final fallback, and an unknown train would
+        # raise instead of backing off -- the artefact is unusable.
+        raise ValueError("artefact has no global row: the back-off chain "
+                         "would have no floor")
+    return store
+
+
+RemainingStore.from_precomputed = staticmethod(from_frame)
+
+# Same spelling as Tier 1, so a caller loading both reads the same way.
+from_precomputed = from_frame

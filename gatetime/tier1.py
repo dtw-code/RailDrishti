@@ -256,3 +256,115 @@ def assess(store: DistributionStore, candidates: pd.DataFrame,
     df["_sort"] = df["p_miss"].fillna(9.0)
     return (df.sort_values(["_sort", "slack_min"], ascending=[True, False])
             .drop(columns="_sort").reset_index(drop=True))
+
+
+# --------------------------------------------------------------------------
+# A1 — compact export, and the precomputed loading path AWS forces
+# --------------------------------------------------------------------------
+#
+# `DistributionStore` builds from a 350k-row stops frame. That is fine on a
+# laptop and far too slow and too large for a Lambda cold start, so A1 exports
+# a compact artefact and A2 loads it instead (PLAN.md, A1 dependency 1).
+#
+# The export carries the per-run arrival delays themselves, not a quantile
+# grid. That is deliberate: `Distribution.exceedance` counts runs above an
+# ARBITRARY user deadline, so a grid would force interpolation and the
+# reproduced p_miss would differ from the engine's. 59 (train, destination)
+# pairs hold 4,244 delays between them -- about 60 KB -- so keeping them whole
+# costs nothing and makes the reproduction exact rather than approximate.
+#
+# No scoring code is duplicated here: the precomputed store hands back the same
+# `Distribution` objects, so exceedance, quantiles and smoothing are the frozen
+# originals.
+
+PRECOMPUTED_SCHEMA = 1
+
+
+def to_precomputed(store: "DistributionStore") -> pd.DataFrame:
+    """One row per (train, destination), with its delays and derived fields."""
+    rows = []
+    for pair in store.available().itertuples():
+        d = store.get(pair.train_number, pair.dest_code)
+        rows.append({
+            "schema": PRECOMPUTED_SCHEMA,
+            "train_number": d.train_number,
+            "train_name": d.train_name,
+            "dest_code": d.dest_code,
+            "n_runs": d.n_runs,
+            "delays": np.asarray(d.delays, dtype=float),
+            "cancel_rate": d.cancel_rate,
+            "sufficient": d.sufficient,
+            **{f"q{int(k * 100):02d}": d.quantiles.get(k) for k in Q},
+            "as_of": str(store.as_of) if store.as_of is not None else None,
+        })
+    return pd.DataFrame(rows)
+
+
+class PrecomputedDistributionStore:
+    """`DistributionStore`'s read-only twin, served from the A1 artefact.
+
+    Same `get` / `available` surface, same `Distribution` objects, no history
+    frame and no pandas work beyond a dict lookup at request time.
+    """
+
+    def __init__(self, frame: pd.DataFrame):
+        if "schema" in frame.columns and len(frame):
+            found = int(frame["schema"].iloc[0])
+            if found != PRECOMPUTED_SCHEMA:
+                raise ValueError(
+                    f"artefact schema {found}, this code reads "
+                    f"{PRECOMPUTED_SCHEMA}")
+        self.as_of = (frame["as_of"].iloc[0]
+                      if "as_of" in frame.columns and len(frame) else None)
+        self.n_pairs = len(frame)
+        self._table: dict[tuple[str, str], Distribution] = {}
+        for r in frame.itertuples():
+            delays = np.asarray(r.delays, dtype=float)
+            cancel = getattr(r, "cancel_rate", None)
+            self._table[(str(r.train_number), str(r.dest_code))] = Distribution(
+                train_number=str(r.train_number),
+                train_name=str(r.train_name),
+                dest_code=str(r.dest_code),
+                n_runs=int(r.n_runs),
+                delays=delays,
+                quantiles={k: float(getattr(r, f"q{int(k * 100):02d}"))
+                           for k in Q},
+                cancel_rate=None if cancel is None or pd.isna(cancel)
+                else float(cancel),
+                sufficient=bool(r.sufficient),
+            )
+
+    def get(self, train_number: str, dest_code: str) -> Distribution:
+        hit = self._table.get((str(train_number), str(dest_code)))
+        if hit is not None:
+            return hit
+        # Unknown pair: the live store returns an empty distribution rather
+        # than raising, and `deadline_risk` turns that into insufficient_data.
+        return Distribution(
+            train_number=str(train_number), train_name=str(train_number),
+            dest_code=str(dest_code), n_runs=0, delays=np.empty(0),
+            quantiles={}, cancel_rate=None, sufficient=False,
+        )
+
+    def available(self) -> pd.DataFrame:
+        g = pd.DataFrame([
+            {"train_number": d.train_number, "dest_code": d.dest_code,
+             "n_runs": d.n_runs, "train_name": d.train_name,
+             "sufficient": d.sufficient}
+            for d in self._table.values()
+        ])
+        if g.empty:
+            return g
+        return g.sort_values("n_runs", ascending=False).reset_index(drop=True)
+
+
+def from_precomputed(source) -> PrecomputedDistributionStore:
+    """Load the A1 artefact: a path, a file-like object, or a frame."""
+    frame = source if isinstance(source, pd.DataFrame) else pd.read_parquet(source)
+    return PrecomputedDistributionStore(frame)
+
+
+# The plan names this as a method on the store; keep both spellings so callers
+# can say either, and neither duplicates the other.
+DistributionStore.from_precomputed = staticmethod(from_precomputed)
+DistributionStore.to_precomputed = to_precomputed

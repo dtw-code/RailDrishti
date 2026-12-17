@@ -314,9 +314,12 @@ template.yaml        AWS SAM
 - **Bedrock** for the explanation sentence. A template string is better here, and
   model availability in `ap-south-1` is something you'd have to verify.
 
-**Region: `ap-south-1` (Mumbai). Pick it once and never switch** — resources are
-regional, and a resource created in the wrong region is invisible from the right
-one. This confuses nearly every first-timer.
+**Region: pick it once and never switch** — resources are regional, and a
+resource created in the wrong region is invisible from the right one. This
+confuses nearly every first-timer. The plan said `ap-south-1` (Mumbai); the
+account cannot use it. **The application region is `ap-southeast-2` (Sydney)**
+— see the A0 result below for why, and do not change it without re-checking
+service availability.
 
 ---
 
@@ -570,16 +573,19 @@ installed but the daemon is not running**, **AWS CLI not installed**.
 ### A. Guardrails — do this first, before creating anything
 
 1. Sign in. **Enable MFA on the root user, then stop using root.**
-2. **Set the region to Asia Pacific (Mumbai) `ap-south-1`** in the console's
-   top-right region picker. Keep it there all weekend.
+2. **Set the region to Asia Pacific (Sydney) `ap-southeast-2`** in the
+   console's top-right region picker. Keep it there all weekend. (This step
+   originally said Mumbai; see the A0 result.)
 3. **Billing and Cost Management → Budgets → Create budget.** Choose the
    zero-spend template, or a $5 cost budget, and put your email on it.
    *Do this before step 4.* It is the only thing standing between you and a
    surprise bill.
-4. **IAM → Users → Create user** `gatetime-dev`. For a 4-day hackathon,
-   `AdministratorAccess` is acceptable. Create an access key of type
-   *Command Line Interface*. Save both halves somewhere safe — the secret is
-   shown **once**.
+4. **Identity.** This step originally said to create an IAM user
+   `gatetime-dev` with `AdministratorAccess` and a long-lived access key. That
+   is not what was done and not what should be done: sign-in is through the
+   account's managed role with no access keys on disk, and deployment goes
+   through the scoped `GateTimeDeployRole` created at A1. **A hackathon is not
+   a reason for an admin access key.**
 
 ### B. Local AWS tooling
 
@@ -1458,7 +1464,7 @@ Two compatibility requirements follow, both recorded as dependencies:
 
 Each is independently testable. **A0 gates everything.**
 
-#### A0 · Account guardrails
+#### A0 ✅ Account guardrails
 - **Depends on:** nothing. Do this first.
 - **Deliverable:** budget alarm, non-root IAM user, region pinned `ap-south-1`.
 - **Pass:** `aws sts get-caller-identity` prints the account id; a budget exists
@@ -1466,7 +1472,7 @@ Each is independently testable. **A0 gates everything.**
 - **Fail:** any resource created before the budget exists. Stop and set it.
 - **Cost:** free.
 
-#### A1 · S3 — datasets and precomputed distributions
+#### A1 ✅ S3 — datasets and precomputed distributions
 - **Depends on:** A0; Phase T1 complete.
 - **Deliverable:** bucket holding `data/corridor_stops.parquet`,
   `data/weather_hourly.parquet`, and `dist/distributions.parquet` — the
@@ -1555,6 +1561,123 @@ in §8D stays the escape hatch.
 
 **Teardown after submission:** delete the Amplify app, then `sam delete`. The
 budget alarm stays as the backstop.
+
+#### A0 result — the region was decided by the account, not by preference (18 Dec 2026)
+
+`ap-south-1` is blocked by an explicit deny in an organization service control
+policy, so Mumbai is **not available on this account**. All eight services the
+plan needs were verified reachable in **`ap-southeast-2` (Sydney)** by
+read-only call, and that is now the application region. The Agent Toolkit
+control plane is `us-east-1` and the SCP exempts it; that is the toolkit's own
+service, not where GateTime runs. Every region reference above has been
+corrected.
+
+Two budgets were created, both excluding credits, both reading $0.00:
+`GateTime-ZeroSpend-NetCharges` ($0.01) and the gross budget (then $50).
+Thresholds are `ABSOLUTE_VALUE` dollars, not percentages of the limit — a
+percentage threshold would read as 2% rather than $1 and is easy to
+misconfigure. **Neither budget caps anything.** Budgets alert; they do not
+prevent a charge. There is deliberately no $1 deny action, which would break a
+working demo.
+
+**No IAM user exists.** Sign-in is the account's managed
+`AccountFullAccessRole` with no access keys on disk, which satisfies "never use
+root" without a long-lived admin key. Note the role path is `/managed/`, so its
+ARN is `…:role/managed/AccountFullAccessRole` — a trust policy naming it
+without the path is rejected as a malformed principal.
+
+#### A1 result — the artefacts are in S3, and the reproduction is exact (18 Dec 2026)
+
+`scripts/17_checkpoint_A1.py`, **49/49 checks** (45 without the teardown probe).
+Run it with `--s3 --teardown-probe`; it is idempotent.
+
+**The export carries the delays themselves, not a quantile grid.** That is the
+one decision in this checkpoint that mattered.
+`Distribution.exceedance` counts past runs above an **arbitrary** user
+deadline, so a 5- or 50-point grid would force interpolation and the
+reproduced `p_miss` would land *near* the engine's rather than on it. The 59
+(train, destination) pairs hold 4,244 delays between them — **17.7 KB** — so
+keeping them whole costs nothing. Over 750 (pair, deadline) combinations the
+maximum difference is **0, not 0.001**: A1's tolerance is never spent.
+
+| artefact | rows | bytes | contents |
+| --- | --- | --- | --- |
+| `dist/distributions.parquet` | 59 | 18,131 | Tier 1: per-pair delays, quantiles, cancel rate |
+| `dist/remaining_distributions.parquet` | 98 | 61,495 | Tier 2: all three back-off levels |
+
+Both are far under the 5 MB ceiling, so the "aggregate harder" fail condition
+never came up.
+
+**Neither loader reimplements a frozen engine.** Tier 1's precomputed store
+hands back the same `Distribution` objects, so exceedance, quantiles and
+Jeffreys smoothing are the originals. Tier 2's `from_precomputed` rebuilds the
+three lookup structures and lets the frozen `estimate` run over them, so the
+train → station+bucket → global chain behaves identically **by construction**
+rather than by a second implementation happening to agree. Verified anyway: all
+three levels exercised, identical levels, `n`, exceedances and full `reassess`
+verdicts, max difference 0.
+
+**A cold start needs only the two compact artefacts.** Proved in a subprocess
+against a directory that deliberately does not contain
+`corridor_stops.parquet`: both engines load in **73 ms**, serve the same Tier 1
+`p_miss` (0.1296 for 12229→NDLS at 60 min of slack) and the same Tier 2
+reassessment, and nothing on the request path is a DataFrame. A Lambda reads
+**77.8 KB** of the 8.5 MB in the bucket; the two dataset files are archived for
+reproducibility, not read at request time.
+
+**The bucket.** `gatetime-artefacts-801356803040`, `ap-southeast-2`: Block
+Public Access on all four settings, **no bucket policy at all**, AES256 default
+encryption with bucket keys, a lifecycle rule aborting incomplete multipart
+uploads after 7 days, tagged `Project=GateTime` and `Checkpoint=A1`. All four
+objects download **byte-identical to disk** by SHA-256, and the copy fetched
+from S3 — not the local one — reproduces `p_miss` exactly.
+
+**Teardown was tested, not assumed.** The documented cleanup sequence was run
+against a disposable `…-teardown-probe` bucket: objects deleted, then bucket
+deleted, then confirmed absent from `list_buckets`. The real bucket was left
+alone, because A2 needs it. This is the only way to know the commands in
+`aws/CLEANUP.md` work without destroying the deployment to find out.
+
+**Guardrails tightened at the same time, on the owner's instruction:**
+
+| | before | after |
+| --- | --- | --- |
+| gross budget | $50, alerts 1/5/10/25/50 | **$20**, alerts **1/5/10/15/20** actual, 10/20 forecast |
+| net-charge budget | $0.01 | unchanged |
+| account-level S3 public access | not configured | **blocked, all four settings** |
+| deployment identity | sign-in role (broad) | **`GateTimeDeployRole`**, scoped |
+
+`GateTimeDeployRole` is assumable only by the account's managed sign-in role and
+carries `GateTimeDeployPolicy` (`aws/iam/gatetime-deploy-policy.json`, 4,036
+bytes of the 6,144 limit). Its effective permissions were checked by
+`iam:SimulatePrincipalPolicy`, not by hoping: every S3 action A1 and its
+teardown need is `allowed` on `gatetime-*`; the same actions are
+`explicitDeny` outside `ap-southeast-2` and `implicitDeny` on any other
+bucket; `ec2:RunInstances`, `rds:CreateDBInstance`, `sns:Publish`,
+`budgets:ModifyBudget`, `iam:CreateUser` and `aws-marketplace:Subscribe` are
+all `explicitDeny`. **Every AWS call in A1 was made through this role**, so a
+missing permission failed at A1 rather than mid-way through A2.
+
+**Cost.** $0.00. Four PUTs against a 2,000-PUT monthly allowance, 8.5 MB
+against 5 GB free for 12 months; at full on-demand Standard rates the storage
+would be about $0.0002/month. Month-to-date spend is still $0.00 and
+`freetier:GetFreeTierUsage` reports no metered usage.
+
+**Limitations carried into A2, none of them blocking:**
+
+1. **`api/engine.py` still builds both engines from the 350k-row history.** The
+   loaders exist and are proven; wiring them in is A2's first task.
+2. **`engine.candidates()` still needs the runs frame** for the timetable. That
+   is a *lookup table*, not a distribution, and A1 did not export one — A2 must
+   either export a compact timetable or keep reading it from S3 at cold start.
+3. **The gross budget is still named `GateTime-Gross50-ExcludingCredits`.** Its
+   limit is $20. Budgets cannot be renamed in place, and deleting a live cost
+   guardrail to fix a name is a worse trade than a stale name.
+4. **`GateTimeDeployPolicy` grants `apigateway:*` and `amplify:*`.** Broad for a
+   least-privilege policy; narrow them at A3 and A5 when the concrete actions
+   are known.
+5. **`botocore[crt]` is now required locally** to resolve the `aws login`
+   session; without it boto3 raises `MissingDependencyException`.
 
 ---
 
