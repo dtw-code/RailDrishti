@@ -1,0 +1,52 @@
+{
+  "_comment": [
+    "The HTTP API as A3 intends it. Declared here rather than only in the",
+    "deploy script so the checkpoint can assert the gateway and the app agree",
+    "on the route list: a route the app serves but the gateway does not know",
+    "is a 404 in production that no local test would ever catch."
+  ],
+  "name": "gatetime-http",
+  "protocolType": "HTTP",
+  "payloadFormatVersion": "2.0",
+  "target_function": "gatetime-api",
+  "stage": {
+    "name": "$default",
+    "autoDeploy": true,
+    "_comment": "An explicit $default stage with auto-deploy is what stops the 403-from-a-missing-stage failure A3 names."
+  },
+  "routes": [
+    "GET /health",
+    "GET /search",
+    "GET /reassess",
+    "GET /replay"
+  ],
+  "throttle": {
+    "rateLimit": 5,
+    "burstLimit": 10,
+    "_comment": [
+      "Explicit, as the guardrails require. This bounds the RATE, not the",
+      "total: sustained traffic at 5/s is still ~13M requests a month, far",
+      "past the 1M free tier. Only the budget alerts see that, and an alert",
+      "is not a cap."
+    ]
+  },
+  "cors": {
+    "allowOrigins": [
+      "http://localhost:5173",
+      "http://127.0.0.1:5173"
+    ],
+    "allowMethods": ["GET", "OPTIONS"],
+    "allowHeaders": ["content-type"],
+    "allowCredentials": false,
+    "maxAge": 300,
+    "_comment": [
+      "CORS is owned by the gateway, so the FastAPI middleware must stay OFF",
+      "in deployment (GATETIME_ALLOWED_ORIGINS empty). Two layers both adding",
+      "Access-Control-Allow-Origin send the header twice, which every browser",
+      "rejects -- a self-inflicted CORS wall of exactly the kind A3 warns about.",
+      "The Amplify origin is added at A5, when it exists; until then these are",
+      "the Vite dev origins. Never '*': it is useless the moment credentials",
+      "are involved and hides mistakes until they matter."
+    ]
+  }
+}
