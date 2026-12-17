@@ -702,6 +702,108 @@ leave SageMaker alone.
 
 ---
 
+## 9b. Feature validation results (17 Dec 2026)
+
+Ablation on 6,037 runs, leak-free features, time-based splits, 8 random seeds.
+Scripts `05_ablation.py`, `06_diagnose.py`, `07_risk_ranking.py`.
+
+### Verdict per proposed feature
+
+| Proposed feature | Verdict | Evidence |
+| --- | --- | --- |
+| **Historical segment delay** | **REJECT** | +0.56 MAE, beats baseline in **2/8 seeds**. Exactly 0.00 effect in the other window. Summed segment medians correlate r=0.74 with total historical median — the split is largely redundant for predicting a *total* |
+| **Corridor congestion** (nearby train delays) | **ACCEPT — best addition found** | **−10.60 MAE, 8/8 seeds.** −8.14 in the other window. Only group that helped in *both*. Combined with weather: −12.27 and the lowest variance of any model (sd 0.55) |
+| **Scheduled traffic density** | **WEAK — deprioritise** | +1.13 one window, −2.36 the other. Inconsistent and small |
+| **Fog / weather forecast** | **UNPROVEN — the review is right** | See below. Neither test window can answer the question |
+| **Reposition as risk assessment** | **STRONGLY VALIDATED** | Point prediction gains 0.4 min. Risk ranking gets AUC 0.82–0.84 with usable calibration |
+
+### Why the fog question is still open
+
+The two windows disagreed about weather, and the reason is structural:
+
+| window | runs | % foggy (<500 m) | median delay |
+| --- | --- | --- | --- |
+| A train (Feb–Nov 2025) | 3,571 | **0.3%** | 14 min |
+| A test (Dec 25 – Jan 26) | 658 | **19.9%** | 92 min |
+| B train (Feb 25 – Nov 26) | 5,285 | 3.3% | 20 min |
+| B test (**Dec 2026**) | 366 | **0.0%** | 38 min |
+
+- **Window A** has a fog-rich test but a fog-free *training* set — the model has
+  never seen the regime, so weather columns are pure variance (+4.0 MAE).
+- **Window B** has fog in training but **zero foggy runs in the test set**. So
+  its −9.4 MAE weather gain **cannot be fog**. Weather is acting as a
+  winter-severity / regime signal (cold, humid, low cloud → slower railway),
+  which is genuinely useful but is *not* evidence for the fog thesis.
+
+**Neither window tests whether a fog forecast improves prediction.** The dataset
+starts Feb 2025, so the only foggy test period has no foggy history before it.
+
+What C4 *did* establish stands: fog is strongly **associated** with delay
+(+98 min within winter months, −3.5 min in the October control). What is not
+established is that a model can **exploit** a fog forecast to predict better
+than history and season alone.
+
+**Engineering consequence:** do not ask the model to learn fog from 173 examples.
+Apply the C4-measured relationship as an explicit, transparent adjustment on top
+of the model — which is also what the Finnish study's "use flags" advice implies.
+
+### ⚠ This winter is not foggy — demo consequence
+
+Night hours below 500 m visibility, all 8 waypoints pooled:
+
+| month | hours <500 m | % below 1 km |
+| --- | --- | --- |
+| Dec 2025 | **450** | 32.0% |
+| Jan 2026 | **345** | 25.1% |
+| Nov 2026 | 1 | 0.1% |
+| **Dec 2026 (to the 16th)** | **5** | **1.0%** |
+
+Last December had **90× more fog** than this one. Two hard consequences:
+
+1. **A live demo this weekend will show no fog at all.** The headline feature
+   has nothing to act on.
+2. **Fog replay is now mandatory, not a stretch goal.** Replaying a real
+   December 2025 night is the *only* way to show the mechanism working.
+
+### Point prediction is a dead end — use risk instead
+
+Same split, December 2026 test:
+
+| | MAE |
+| --- | --- |
+| Baseline: this train's historical median | 58.7 min |
+| Full model (history+season+weather+congestion) | **58.3 min** |
+
+**0.4 minutes.** A well-built baseline is essentially unbeatable on point
+accuracy here, exactly as the 1–5% gains in the literature predicted.
+
+But deadline risk works:
+
+| threshold | baseline AUC | model AUC | Brier (model vs base rate) |
+| --- | --- | --- | --- |
+| >30 min late | **0.833** | 0.824 | 0.183 vs 0.249 |
+| >60 min late | 0.798 | **0.816** | 0.174 vs 0.241 |
+| >120 min late | 0.805 | **0.836** | 0.138 vs 0.188 |
+
+Calibration at the 60-minute threshold:
+
+| predicted risk | actual rate | n |
+| --- | --- | --- |
+| 0.058 | 0.068 | 74 |
+| 0.223 | 0.192 | 73 |
+| 0.450 | 0.411 | 73 |
+| 0.658 | 0.575 | 73 |
+| 0.860 | 0.781 | 73 |
+
+Note the honest nuance: **the baseline ranks almost as well as the model**
+(+0.02 to +0.03 AUC, and it *wins* at the 30-minute threshold). The model's real
+contribution is not ranking — it is **calibrated probability**. "A 19% chance of
+missing your 8:30 gate" cannot be derived from a median, and that number is what
+the product is actually for. Calibration at 30 min is poor (over-confident);
+use 60 min and above.
+
+---
+
 ## 10. What makes this win, in one paragraph
 
 Judging is Idea & impact · Built on AWS · Design & usability · Execution ·
