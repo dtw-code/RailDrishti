@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+models/*.txt
+.aws-sam/
+samconfig.toml
+.env
+.ipynb_checkpoints/

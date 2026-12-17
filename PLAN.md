@@ -1,0 +1,696 @@
+# GateTime — verified build plan
+
+Researched 17 Dec 2026. Every factual claim below was checked against the live
+docs; where I could not verify something I say so explicitly.
+
+---
+
+## 1. Your question first: is the Hugging Face dataset outdated?
+
+**No. The premise is wrong, and it's worth understanding why, because the
+misreading is baked into your draft plan.**
+
+I read the repo tree directly. The latest commit on `main` is **"Add 2026-12-16",
+pushed about 16 hours before I checked.** The dataset is updated *daily*. Here is
+the actual layout:
+
+| Part of repo | What it is | Coverage | Quality |
+| --- | --- | --- | --- |
+| `2025-02-08_2026-02-07/` | Converted from a Kaggle dump by `rxydenxd` | 8 Feb 2025 – 7 Feb 2026 | **Lower.** Reconstructed, see below |
+| `data/2026/10/`, `11/`, `12/` | Author's own NTES collection, one Parquet per day | ~Oct 2026 – **yesterday** | **Higher.** Has reporting flags + cancellations |
+
+Where your draft says *"plus daily files from October 2026"*, and where the
+Hugging Face **viewer** shows a config called `2026-10-10_`, that is a *snapshot
+label*, not the end of the data. The viewer is stale; the repo is not. If you
+load via the viewer or the default config you will indeed get stale data — so
+load the `data/2026/**` Parquet files from `main` directly.
+
+### The real data risk is different, and you should worry about it instead
+
+Staleness isn't your problem. These three things are:
+
+1. **The two halves are not the same quality.** In the 2025–Feb-2026 config,
+   `actual_arrival` is *reconstructed* as `scheduled + delay`, `arrival_reported`
+   / `departure_reported` / `run_quality` are all **null**, and `status` is
+   *always* `completed` — **cancelled and diverted runs are absent entirely.**
+   The author says plainly they cannot vouch for it. The `data/2026/**` files are
+   the author's own collection and do carry reporting flags and cancellations.
+   Do not silently concatenate them and pretend they are one dataset. Add a
+   `source_config` column and check your model isn't just learning the seam.
+
+2. **Distribution shift by season, not by age.** A model trained mostly on
+   Feb–Oct runs will systematically *under*-predict December delays, because the
+   fog months are a different regime. This is the real accuracy threat, and it is
+   exactly what the Dutch study you cited observed. The fix is not fresher data —
+   it is *seasonally matched* data plus a time-based test split on December days.
+
+3. **The good news that follows from the above:** you have **two winters**.
+   Dec 2025 – Feb 2026 sits in the Kaggle config, and Dec 2026 is landing in the
+   daily files *right now, during the fog season you are modelling*. That is a
+   genuinely strong position, and it is the single best reason to use this
+   dataset rather than something else.
+
+**Verdict: keep the dataset, load it from `main` not the viewer, keep the two
+configs distinguishable, and validate on held-out December days.**
+
+Schema (confirmed): `train_number`, `train_name`, `category`, `start_date`,
+`status`, `seq`, `station_code`, `scheduled_arrival`, `scheduled_departure`,
+`actual_arrival`, `actual_departure` (all `timestamp[ms, tz=+05:30]`),
+`arrival_reported`, `departure_reported` (bool), `arrival_delay_min`,
+`departure_delay_min` (int32), `run_quality` (float32).
+
+**No station names and no coordinates — only `station_code`.** You will need a
+separate station geography source (section 5, C1).
+
+**Licence conflict to be aware of:** the repo header tag says `cc-by-4.0`, but
+the card text for the 2025 config says it is MIT (© rxydenxd). Credit both in
+your README and you are fine either way.
+
+---
+
+## 2. The one thing that would have silently killed this project
+
+This is the most important finding in the whole document.
+
+**`visibility` does not exist in Open-Meteo's historical weather (ERA5) API.**
+
+If you reach for the obvious-sounding "Historical Weather API" at
+`archive-api.open-meteo.com/v1/archive` — which is what almost everyone does —
+you get **no visibility variable at all**, and the entire fog thesis of your
+project quietly collapses into "we used humidity".
+
+Visibility is exposed **only** by:
+
+- `https://historical-forecast-api.open-meteo.com/v1/forecast` — past *forecasts*, coverage from ~2022 → **use this for training**
+- `https://api.open-meteo.com/v1/forecast` — live forecast → **use this at search time**
+
+Confirmed definition: `visibility | Instant | meters | Viewing distance in
+meters. Influenced by low clouds, humidity and aerosols.`
+
+Two consequences:
+
+- Your training weather and your serving weather come from **the same model
+  family** (past forecasts vs forecasts). That is actually the *right* design —
+  the Finnish study's result held because features were consistent — but it does
+  mean your fog numbers are a model estimate, never a measurement. Say so in the
+  UI. Your draft's "check against airport readings" instinct is correct; keep it
+  as a one-off sanity check, not a pipeline.
+- There is **no standalone fog variable.** Build fog from:
+  `visibility`, `dew_point_2m` + `temperature_2m` (the spread is the key signal),
+  `relative_humidity_2m`, `cloud_cover_low` ("low level clouds and fog up to
+  2–3 km"), and `weather_code` (**45 = Fog, 48 = Depositing rime fog**).
+
+### I verified the fog variable actually works — it does
+
+A first probe looked alarming: a January night in Delhi returned a minimum
+visibility of 7,680 m, i.e. no fog at all. So I pulled the full winter and
+checked the distribution. Result (`scripts/01_check_fog_variable.py`, nights
+03:00–08:00, 1 Dec 2025 – 10 Feb 2026, 432 night-hours each):
+
+| | New Delhi | Kanpur |
+| --- | --- | --- |
+| Minimum visibility | **80 m** | **60 m** |
+| 5th percentile | 111 m | 80 m |
+| Median | 11,270 m | 7,590 m |
+| Hours below 200 m | **67 (15.5%)** | **100 (23.1%)** |
+| Hours below 1,000 m | 92 (21.3%) | 119 (27.5%) |
+| Hours with `weather_code` 45/48 | 91 | 119 |
+| Hours with dewpoint spread < 1 °C | 170 | 214 |
+
+This is a good result and it de-risks the project considerably:
+
+- Open-Meteo's visibility **does** collapse to 60–100 m on North Indian winter
+  nights, so the variable has real dynamic range, not a flat model smoothing.
+- Kanpur is foggier than Delhi on every measure — which is exactly the physical
+  story your draft tells about the Kanpur–Delhi stretch, arrived at
+  independently from the data.
+- There are **~100 low-visibility night-hours per waypoint per winter**. Across
+  8 waypoints and two winters that is plenty of exposure for C4's sample-size
+  bar.
+- The single clear night I first sampled was just a clear night. **Never judge
+  this variable from one date** — that is how you'd wrongly abandon the thesis.
+
+What this does *not* prove is that fog predicts *delay* — only that the input
+has signal to offer. C4 still decides that.
+
+### Weather quota is a non-issue — this surprised me
+
+Free tier is **10,000 calls/day, 5,000/hour, 600/min, 300,000/month**, and
+**multiple coordinates can be comma-separated in one request**
+(`&latitude=26.85,26.45,27.15&longitude=80.95,80.33,78.01`). Counting rule:
+">10 variables or >2 weeks for a single location" counts as fractional multiple
+calls (4 weeks = 3.0 calls).
+
+So pulling ~8 waypoints × ~2 years × 9 variables is on the order of **tens of
+call-units, not thousands.** Fetch the whole weather history once, cache it to
+Parquet, and never think about it again. Attribution (CC BY 4.0) is required —
+one line in the footer and README.
+
+---
+
+## 3. Reusing existing projects: the honest answer
+
+You asked me to reuse validated components rather than write from scratch. I
+investigated nine projects in depth, including licences, commit history and file
+trees. **The blunt finding: there is no validated component to reuse in this
+space.** Reusing their code would cost you time and credibility, not save it.
+
+| Project | Licence | Reality | Verdict |
+| --- | --- | --- | --- |
+| `R-Gaurav/train-delay-estimation` | **GPL-3.0** (real) | Last commit Oct 2018; 11 stars. Data gated behind a request form and removed from the repo | Reference only — and GPL would infect your code |
+| `Kapoor9/Kalyon` | **None** | Best file tree of the lot, but **data is explicitly synthetic** ("calibrated synthetic data"). Its own README says the numbers are "not a measure of real-world accuracy". Every commit authored by an account named `claude` | Reference only. Discount all metrics |
+| `Pranav3536/RailSense` | **Claimed MIT, no LICENSE file** | One squashed commit, Nov 2026, 0 stars. Real metrics (PR-AUC 0.848) but the headline "+72% lift" is against a majority-class baseline; honest lift over its own rolling baseline is **+4.95%** | Reference only, and not legally reusable as-is |
+| `Mandeep2807/RailPulse-AI` | **None** | 3 commits. Real RSTGCN data. MAE 9.49 vs persistence 9.60 — **a 1.1% improvement**, which its README admits | **Steal the evaluation design, not the code** |
+| `ritika913/IndianRailways-DelayPrediction` | **None** | 4 commits, one week old, no results, no data description | Ignore |
+| `shraddhavayachal/irctc-train-delay-prediction` | **None** | 1 commit. **Dataset is generated by `generate_dataset.py`** — R²=0.90 measures fit to its own generator | Ignore |
+| `CODERGURU26/...-Delay-Intelligence-System` | **None** | Descriptive analytics, not a predictor. Decent ingestion pattern | Reference only |
+
+**"No licence stated" means not legally reusable.** Five of seven are in that
+state. One is GPL-3.0 copyleft. One claims MIT but has no LICENSE file.
+
+There's also a hackathon-rules reason: Winter Hacks requires that work *start
+when the hackathon opens* and says a project begun earlier doesn't qualify "even
+if it's rewritten". Lifting a large chunk of someone's repo is the wrong shape of
+risk. Writing fresh from today, on public data and public libraries, is clean.
+
+### What you actually reuse
+
+Reuse **data, libraries and method** — all three are genuinely validated:
+
+- **Data:** `pjay-in/indian-railways-delays` (rail history), Open-Meteo
+  (weather), `datameet/railways` (station coordinates, **CC0** — the only
+  properly-licensed coordinate source I found; GeoJSON, note coordinates are
+  `[lon, lat]`, and it's ~2016 vintage so verify a few).
+- **Libraries:** LightGBM, pandas/pyarrow, `huggingface_hub`, FastAPI, Mangum,
+  AWS SAM, AWS Lambda Powertools. These are the real "validated components".
+- **Method, from the papers you already found:**
+  - Fog as **categorical flags**, not raw readings — the Finnish study got
+    R² 0.78 with flags and only ~0.70 with raw values.
+  - **Time-based test split**, never random — the Dutch study watched accuracy
+    fall from 0.723 to ~0.59 on later months.
+  - **Always report against a persistence / rolling-history baseline.** The two
+    most honest repos beat their baselines by 1% and 5%. Anyone claiming 94%
+    "accuracy" (the Christ University study in your draft) is reporting an
+    undefined metric.
+
+**A caveat on my own research:** my subagent read READMEs, file trees and commit
+histories, not the source files themselves. The licence and synthetic-data
+findings are solid — those are stated on the pages. The "no reusable module"
+judgement is inference from structure.
+
+---
+
+## 4. RailRadar: the quota is the binding constraint on your whole design
+
+Confirmed from the docs: base `https://api.railradar.in`, every path prefixed
+`/v1`, responses wrapped `{"success": true, "data": {...}, "meta": {...}}`.
+
+**Auth:** `Authorization: Bearer rg_YOUR_API_KEY` (also accepts `X-Api-Key`).
+Your draft's uncertainty here is resolved — both work, use Bearer.
+
+**Free tier: 500 requests/month, 30/minute.** All endpoints are available on
+free — nothing is paywalled. There is **no credits table**; every call is one
+request. Crucially: **failed auth (401/403) does NOT count**, but every other
+status code does, including 429 and 500.
+
+**Use the response headers.** Every response from a valid key carries
+`X-RateLimit-Remaining-Month` and `X-RateLimit-Remaining-Min`. Log them on every
+call and refuse to proceed below a floor. This is your early-warning system.
+
+### The endpoints that matter, and how to spend 500 requests
+
+| Endpoint | What you get | Calls to spend |
+| --- | --- | --- |
+| `GET /v1/lookup/stations` | Station master list. `search/stations` returns `code, name, city, popularity, isActive, lat, lng, haltCount` — so this very likely solves **station geography in one call** | **1** (verify first) |
+| `GET /v1/trains/{number}/delay` | **Per-station historical averages**: `summary{averageArrivalDelayMinutes, punctualityPercentage, maxDelayStation}` plus `route[]` with `arrivalDelayMinutes` per stop. **Server-caches 12 h.** No date window parameter | ~40, cache forever |
+| `GET /v1/trains/between/{from}/{to}` | Timetable search. `date`, `byCity`, `live`, `type`, `category`, `lang`. Default (`live=false`) is a static lookup, "<5ms" | ~10 |
+| `GET /v1/trains/{number}/live` | Live running. `date` works **up to 30 days back** — beyond that, `403 HISTORICAL_NOT_INCLUDED`. `authoritative=true` bypasses cache (use sparingly) | ~20 |
+| `GET /v1/trains/exceptions` | All cancellations/diversions **network-wide in one call**, with `summary{}` counts. Best value per request in the whole API | ~10 |
+| `POST /v1/journeys/plan` | Already returns `reliability`, `overallRisk`, `connectionProbability`, `expectedDelayMinutes` | 0 — see below |
+
+**Subtotal ≈ 80 requests. Keep 300+ in reserve for demo day.**
+
+Three hard rules that follow:
+
+1. **Never call RailRadar in a loop or from a request handler without a cache
+   check.** One bad `for` loop over 40 trains × a retry = your month is gone.
+2. **Cache to DynamoDB *and* commit JSON fixtures to the repo.** Your demo must
+   run with the network unplugged. This is not paranoia — it is the difference
+   between a working demo and a dead one at 10am Sunday.
+3. **No batch endpoint exists.** Nothing accepts multiple trains per call. Plan
+   around it.
+
+### A design note on `/v1/journeys/plan`
+
+RailRadar already ships `reliability`, `risk` and `connectionProbability`. Don't
+compete with it and don't wrap it — **that would make your project a thin API
+client, which is exactly what judges mark down.** Your differentiator is the one
+thing they do not have: **fog-conditioned, forward-looking delay distributions
+tied to a user's hard deadline.** Build on `trains/between` + `trains/{n}/delay`
+and own the prediction yourself.
+
+---
+
+## 5. Architecture: build local-first, deploy AWS as a thin layer
+
+**The most important engineering decision in this plan**, given you have ~3.5
+days and have never used AWS.
+
+Winter Hacks rules say **local builds are eligible and judged by the same
+criteria** — but the demo video **must show AWS in use** (naming it in the
+writeup doesn't count). So:
+
+> Write one Python package of pure functions. Wrap it in FastAPI. The same
+> process runs under `uvicorn` on your laptop and under Lambda via Mangum, with
+> zero code changes. AWS becomes a deployment target you can prove on video, not
+> a dependency your demo can die on.
+
+```
+gatetime/
+  config.py          constants, corridor definition, waypoints
+  stations.py        station_code -> lat/lon
+  raildata.py        load HF parquet -> runs dataframe
+  weather.py         Open-Meteo fetch + fog feature derivation
+  features.py        leak-free feature assembly
+  model.py           train / load / predict quantiles
+  score.py           reliability score + verdict + reason
+  railradar.py       API client: cache-first, quota-aware
+  cache.py           DynamoDB in cloud, SQLite/JSON locally
+api/
+  main.py            FastAPI app
+  lambda_handler.py  Mangum(app)
+web/                 static frontend
+data/                parquet cache (gitignored)
+fixtures/            committed JSON for offline demo
+notebooks/           01_fog_signal.ipynb  <- the Day 0 gate
+template.yaml        AWS SAM
+```
+
+### Services: what to use and what to refuse
+
+| Use | Why |
+| --- | --- |
+| **Lambda** (container image, Python 3.11) | LightGBM + numpy + scipy is awkward in a zip; a container image is simpler. 1M free requests/month |
+| **API Gateway HTTP API** | Cheaper and simpler than REST API |
+| **S3** | `model.txt`, feature Parquet, station table |
+| **DynamoDB on-demand** + TTL | Response cache. Partition key `pk`, TTL attribute `ttl` |
+| **Amplify Hosting** | Static frontend. Drag-and-drop deploy works, no Git needed |
+| **EventBridge Scheduler** | Nightly refresh — *stretch* |
+| **Amazon Location Service** | Last mile — *stretch, see risk register* |
+| **AWS Budgets** | Set this up **first** |
+
+**Refuse these:**
+
+- **SageMaker — drop it entirely.** Training LightGBM on a few million rows takes
+  **minutes on your laptop**. A training job means a new container, IAM role, S3
+  path convention and estimator API — hours of first-time AWS surface area for
+  **zero demo value**. Train locally, upload `model.txt` to S3. An accidental
+  SageMaker *endpoint* or *notebook instance* bills **by the hour** and is the
+  single most common way hackathon entrants burn real money.
+- **Any VPC configuration for Lambda.** If a wizard offers it, say no. A VPC
+  Lambda that needs internet requires a **NAT Gateway at ~$32/month** — the
+  other classic free-tier killer.
+- **SNS SMS.** Email only, if you do alerts at all.
+- **Bedrock** for the explanation sentence. A template string is better here, and
+  model availability in `ap-south-1` is something you'd have to verify.
+
+**Region: `ap-south-1` (Mumbai). Pick it once and never switch** — resources are
+regional, and a resource created in the wrong region is invisible from the right
+one. This confuses nearly every first-timer.
+
+---
+
+## 6. The model
+
+**Target:** arrival delay in minutes at the user's destination station, for a
+whole run. One training row = one `(train_number, start_date)` pair; the label is
+`arrival_delay_min` at the destination `station_code`.
+
+**Train two models, not one** — this matters and your draft conflates them:
+
+- `model_plan` — **no live features.** Used when the trip is tomorrow or later.
+  This is the headline product.
+- `model_live` — **includes delay at stations already passed.** Used on travel
+  day. The research is unanimous that this is the strongest signal, and it is
+  also the easiest win, so don't lose it by having one model that can't use it.
+
+**Quantiles, not a point estimate.** Train LightGBM with
+`objective="quantile"` at `alpha ∈ {0.1, 0.25, 0.5, 0.75, 0.9}` — five small
+models, one loop. Then:
+
+- Display range = q10 … q90, headline = q50.
+- `P_late` = interpolate the inverse CDF at the user's required delay budget.
+  This is the neat part: a varying per-user deadline falls straight out of the
+  quantile set, no separate classifier needed.
+
+**Features**, in expected order of value:
+
+*Fog / weather along route (the project's thesis)*
+- `vis_min` — lowest visibility at any waypoint during the run
+- `hours_vis_lt_1000`, `hours_vis_lt_200`
+- `vis_min_delhi_approach_0300_0800` — **the sharpest feature on this corridor.**
+  An overnight Lucknow→Delhi arrival is decided by fog in the Kanpur–Delhi
+  stretch between 03:00 and 08:00
+- `dewpoint_spread_min` (`temperature_2m - dew_point_2m`; a small spread means
+  fog is likely), `rh_max`, `cloud_cover_low_mean`
+- `fog_code_hours` — count of hours with `weather_code` in {45, 48}
+- `precip_total`, `wind_max`
+
+*This train's own history at this station* — **all strictly leak-free**
+- `median_delay_30d`, `median_delay_90d`, `p90_delay_90d`, `ontime_share_90d`,
+  `median_delay_last7runs`, `cancel_rate_90d`
+
+*Train and route*
+- `category` (RAJ/SHT/VNDB/SUF/MEX/PAS — present in the dataset),
+  `distance_km`, `n_halts`, `departure_hour`, `night_hours_in_run`
+
+*Calendar*
+- `month`, `day_of_week`
+
+*Live only (`model_live`)*
+- `delay_at_last_reported_station`, `stations_passed`, `origin_departure_delay`
+
+### The leakage trap — read this twice
+
+`median_delay_90d` **must** be computed from runs with `start_date` *strictly
+earlier* than the run being scored. The natural pandas `groupby().median()`
+includes the row itself and every future row, which will hand you a
+beautiful, completely fraudulent MAE. Use a date-ordered expanding or rolling
+computation, and **write an assertion that fails the build** if any feature's
+source window reaches `>= start_date`. This is the number one way hackathon
+models cheat without their authors noticing.
+
+### Baselines you must beat and report
+
+1. Predict 0.
+2. **Per-train median delay at that station** (your draft's baseline).
+3. Per-train median + month adjustment.
+
+### Metrics to report
+
+MAE, share within 15 min, pinball loss, and **q10–q90 interval coverage (should
+land 75–85%)**. Then the one that actually matters for the pitch:
+**the same metrics restricted to low-visibility nights.** If fog features help
+anywhere, they help there, and that slice is your demo.
+
+**Split:** train ≤ 15 Nov 2026 · validate 16–30 Nov 2026 · **test December 2026**.
+
+---
+
+## 7. Day-by-day with checkpoints
+
+Hackathon runs **17–20 Dec 2026** and today is the 17th, so you have roughly
+3.5 days. Every checkpoint has a pass test and a fallback. **If a checkpoint
+fails, take the fallback and move on — do not debug past the time box.**
+
+### Day 0 — Thursday 17 Dec (today): data and the one question that matters
+
+**C0 · Tooling (30 min).**
+Python 3.11 venv (`py -3.11`), deps installed, git repo, RailRadar key, AWS
+account with a **budget alarm set before anything else**.
+*Pass:* `import lightgbm, pandas, pyarrow` works; one RailRadar call returns 200
+and you have logged `X-RateLimit-Remaining-Month`.
+
+**C1 · Station geography (20 min).**
+*Pass:* a CSV mapping ≥10 corridor station codes to lat/lon. Spot-check
+LKO ≈ 26.83 N, 80.92 E and NDLS ≈ 28.64 N, 77.22 E.
+*Primary:* one call to `/v1/lookup/stations`. *Fallback:* `datameet/railways`
+`stations.json` (CC0) — remember `[lon, lat]` ordering.
+
+**C2 · Rail history (45 min).**
+Download HF Parquet for the corridor. Use `huggingface_hub.list_repo_files` to
+enumerate `data/2026/**` rather than guessing filenames, and pull the
+`2025-02-08_2026-02-07` config too.
+*Pass:* ≥8,000 runs touching both a Lucknow-area and a Delhi-area station,
+spanning both winters, with a `source_config` column.
+*Gate:* under 3,000 runs → widen the corridor to all eastern approaches to Delhi
+via Kanpur. Do not proceed on a thin dataset.
+
+**C3 · Weather history (30 min). — already verified working, see §2**
+`historical-forecast-api.open-meteo.com/v1/forecast`, all waypoints
+comma-separated in one request, 1 Nov 2024 → today, hourly: `visibility`,
+`temperature_2m`, `dew_point_2m`, `relative_humidity_2m`, `cloud_cover_low`,
+`weather_code`, `precipitation`, `wind_speed_10m`.
+*Pass:* `visibility` is **non-null for >95% of rows**, and December/January
+contain hours below 1000 m. I confirmed both for Delhi and Kanpur — expect
+~15–23% of winter night-hours below 200 m.
+*Hard gate:* visibility all null means you used `archive-api`. Fix the host.
+
+**C4 · ★ THE FOG SIGNAL CHECK (45 min) — the gate the project turns on ★**
+Median and p90 arrival delay at destination, bucketed by `vis_min` along route
+(<200 / 200–500 / 500–1k / 1k–2k / 2k–5k / >5k m), night-running trains only.
+*Pass:* roughly monotone increase, the `<200 m` bucket sits **≥25–30 min above**
+the `>5000 m` bucket, and low-visibility buckets hold ≥100 runs.
+*If it fails:* **pivot tonight, not Saturday.** The product still stands on
+per-train history alone (HF history + RailRadar delay report); demote fog to a
+*displayed context signal* — "dense fog likely near Kanpur" shown next to a
+history-driven verdict. The UI barely changes. The claim does.
+
+> This checkpoint is why the whole of Day 0 is data. Everything after it assumes
+> an answer. Finding out on Saturday that the relationship isn't there is the
+> one failure mode that cannot be recovered inside this hackathon.
+
+### Day 1 — Friday 18 Dec: the model
+
+**C5 · Leak-free feature table (morning).**
+*Pass:* assertion passes that every history feature's source window ends strictly
+before `start_date`; no NaN in required columns; a test that perturbing a run's
+date changes its features.
+
+**C6 · Baselines (30 min).** *Pass:* all three scored on the test window, MAE and
+%-within-15 printed to console.
+
+**C7 · Model beats baseline.**
+*Pass:* q50 beats the per-train-median baseline on test MAE by a margin you
+write down, **and** q10–q90 coverage is 75–85%.
+*Fallback:* **ship the baseline.** A clearly-presented honest baseline with good
+fog context beats a broken model, and the judging criterion is literally
+"working beats polished".
+
+**C8 · Scoring and verdict (afternoon).**
+Your draft's score formula is a reasonable starting point. Keep the
+"not enough data" rule — fewer than ~10 past runs at that station gets no
+verdict. That honesty is a differentiator, not a weakness.
+*Pass:* `score_train()` returns `{p50, p90, p_late, score, verdict, reason}` and
+a unit test pins the output for a fixed input.
+
+**Friday night:** data and model are **frozen**. No model work after this point.
+
+### Day 2 — Saturday 19 Dec: product and AWS
+
+**C9 · API runs locally (morning).**
+*Pass:* `uvicorn api.main:app` up; `GET /search?...` returns ranked trains in
+under 2 s **from cache only, network unplugged**.
+
+**C10 · Live on AWS (afternoon) — the judging-critical checkpoint.**
+*Pass:* a public API Gateway URL returns the same JSON as local; CloudWatch shows
+the invocation; **you have taken the screenshots for the video.**
+*Fallback:* if the container build fights you, see the CloudShell path in §8.
+
+**C11 · Frontend (evening).**
+*Pass:* Amplify URL loads, search works end to end, verdict cards render,
+usable at phone width.
+
+**Saturday 23:00 — code freeze.** Sunday is not a coding day.
+
+### Day 3 — Sunday 20 Dec: the demo
+
+**C12 · Submission ready.**
+*Pass:* ≤3-min video that **shows AWS in use** (console, architecture, a real
+request hitting the deployed URL) — the rules are explicit that naming AWS in
+the writeup is not enough. README with architecture diagram and data
+attributions. Budget still under $1.
+
+Stretch items — **fog replay** first, it's the strongest demo beat you have
+("here is a real foggy night last winter; here is what GateTime would have told
+you") — then recheck/alerts, then last mile. Attempt none of them before C12.
+
+---
+
+## 8. AWS, step by step
+
+Your machine right now: Python 3.11 and 3.13 via `py`, Node 22, Git, **Docker
+installed but the daemon is not running**, **AWS CLI not installed**.
+
+### A. Guardrails — do this first, before creating anything
+
+1. Sign in. **Enable MFA on the root user, then stop using root.**
+2. **Set the region to Asia Pacific (Mumbai) `ap-south-1`** in the console's
+   top-right region picker. Keep it there all weekend.
+3. **Billing and Cost Management → Budgets → Create budget.** Choose the
+   zero-spend template, or a $5 cost budget, and put your email on it.
+   *Do this before step 4.* It is the only thing standing between you and a
+   surprise bill.
+4. **IAM → Users → Create user** `gatetime-dev`. For a 4-day hackathon,
+   `AdministratorAccess` is acceptable. Create an access key of type
+   *Command Line Interface*. Save both halves somewhere safe — the secret is
+   shown **once**.
+
+### B. Local AWS tooling
+
+```powershell
+winget install -e --id Amazon.AWSCLI
+```
+
+```powershell
+winget install -e --id Amazon.SAM-CLI
+```
+
+Then configure and verify (new terminal so PATH refreshes):
+
+```powershell
+aws configure
+```
+
+```powershell
+aws sts get-caller-identity
+```
+
+That last command must print your account id. If it doesn't, nothing else will
+work — fix it before continuing.
+
+### C. Storage
+
+5. **S3 → Create bucket.** Name it globally-uniquely, e.g.
+   `gatetime-<yourname>-apsouth1`. Leave **Block all public access ON**. Your
+   Lambda reads it with an IAM role, not public access.
+6. **DynamoDB → Create table.** Name `gatetime-cache`, partition key `pk`
+   (String), capacity **On-demand**. After it's created, open the table →
+   *Additional settings* → **Time to Live** → enable on attribute `ttl`. The TTL
+   step is easy to miss and is what keeps the table free.
+
+Upload the trained model:
+
+```powershell
+aws s3 cp .\models\model.txt s3://gatetime-<yourname>-apsouth1/models/model.txt
+```
+
+### D. The API
+
+**Start Docker Desktop and wait for it to report running** — `sam build` needs
+the daemon, and this is the step most likely to stall you.
+
+```powershell
+sam build
+```
+
+```powershell
+sam deploy --guided
+```
+
+Answer the prompts: stack name `gatetime`, region `ap-south-1`, allow SAM to
+create IAM roles **yes**, "Function may not have authorization defined" **yes**
+(it's a public read-only search API), save config **yes**. Copy the `ApiUrl`
+output.
+
+**Fallback if Docker won't cooperate — the CloudShell trick.** Open **AWS
+CloudShell** from the console toolbar. It is a free Linux shell in your browser
+with Python and pip, so you can build a Linux-compatible zip without Docker on
+Windows: `pip install -t package -r requirements.txt`, zip it with your source,
+`aws s3 cp` it to your bucket, then create the Lambda from S3 in the console.
+Slower, but it has no Windows dependency and no Docker dependency.
+
+### E. Frontend
+
+7. **Amplify → Create new app → Deploy without Git provider.** Drag the `web/`
+   folder in. You get an `https://...amplifyapp.com` URL in about a minute. Put
+   the API Gateway URL in the frontend config and redeploy. (Connecting GitHub
+   instead gives you auto-deploy on push, if you'd rather.)
+
+### F. Stretch only, if C12 is already green
+
+8. **EventBridge Scheduler → Create schedule**, cron for ~02:00 IST, target your
+   refresh Lambda.
+9. **Amazon Location Service** → create a place index and a route calculator for
+   the last mile.
+
+### G. After submission
+
+Delete the Amplify app, the Location resources and the CloudFormation stack
+(`sam delete`). S3 and DynamoDB at this scale cost pennies, but the habit is
+worth having, and the budget alarm stays as your backstop.
+
+### The four ways first-timers lose money here
+
+1. A **SageMaker endpoint or notebook instance** left running — bills hourly.
+2. A **NAT Gateway** created by accepting a VPC wizard's defaults — ~$32/month.
+3. **Resources in the wrong region**, forgotten because the console hides them.
+4. **SNS SMS** messages.
+
+Your stack touches none of these as long as you keep Lambda out of a VPC and
+leave SageMaker alone.
+
+---
+
+## 9. Risk register
+
+| Risk | Reality | Mitigation |
+| --- | --- | --- |
+| **No fog↔delay signal** | Possible. The honest repos beat persistence by 1–5% | C4 settles it on **Day 0**. Fallback keeps the product, drops the claim |
+| **Leakage inflates results** | The most likely silent failure | Build-failing assertion in C5; always report baselines |
+| **RailRadar quota exhausted** | 500/month is genuinely tight | Cache-first client, committed offline fixtures, monitor `X-RateLimit-Remaining-Month` |
+| **Wrong Open-Meteo host** | Would gut the project | C3 hard gate on null visibility |
+| **Transit routing in Delhi** | **Unverified.** Your draft's "launched June 2026, covers Delhi Metro" came from an earlier chat and I could not confirm it | Keep last mile as a *stretch*. Use `Car` mode, which definitely exists. Never block the demo on it |
+| **Fog forecast ≠ real fog** | Open-Meteo visibility is a model estimate, not a measurement | Say so in the UI. One-off Iowa Mesonet spot-check, not a pipeline |
+| **AWS eats Saturday** | Likely, for a first-timer | Local-first architecture means AWS is a deploy target, not a blocker. CloudShell fallback ready |
+| **Scope** | Your draft has 6 must-haves and 7 stretch goals in 3.5 days | Stretch goals start only after C12 is green |
+
+### Two corrections to your draft's source table
+
+- The **Christ University** entry reports "LSTM 94.02% accuracy" on an undefined
+  metric. Don't cite it as support — a judge who asks "94% of what?" has a point,
+  and you'd have no answer.
+- The two GitHub projects your earlier chat found
+  (`yashdiwakar422/train-delay-predictor`, `nikhilg-droid/IRCTC`) remain
+  unverified. **Drop them from the deck** rather than cite them unchecked.
+
+---
+
+## 10. What makes this win, in one paragraph
+
+Judging is Idea & impact · Built on AWS · Design & usability · Execution ·
+Demo video, with "working beats polished" stated outright. Your edge is not the
+model — a LightGBM on this data will beat persistence by a few percent, as
+everyone's does. Your edge is the **question nobody else asks**: not "how late
+will this train be" but **"will I make my 8:30 gate, and what should I do if the
+answer is no."** The arrive-by framing, the honest "not enough data" verdict, the
+range instead of a number, and a fog-replay of a real December night are what a
+judge remembers. Build those four things properly and leave everything else on
+the stretch list.
+
+---
+
+## Sources
+
+Rail data: [pjay-in/indian-railways-delays](https://huggingface.co/datasets/pjay-in/indian-railways-delays) ·
+[datameet/railways](https://github.com/datameet/railways) (CC0)
+
+RailRadar: [docs index](https://railradar.in/docs) ·
+[trains between stations](https://railradar.in/docs/trains-between-stations) ·
+[live status](https://railradar.in/docs/live-train-status) ·
+[delay report](https://railradar.in/docs/train-delay-report) ·
+[exceptions](https://railradar.in/docs/train-exceptions) ·
+[station live board](https://railradar.in/docs/station-live-board) ·
+[journey plan](https://railradar.in/docs/journey-plan) ·
+[station search](https://railradar.in/docs/search-stations) ·
+[rate limits](https://railradar.in/docs/rate-limits) ·
+[authentication](https://railradar.in/docs/authentication) ·
+[pricing](https://railradar.in/pricing)
+
+Weather: [historical forecast API](https://open-meteo.com/en/docs/historical-forecast-api) ·
+[historical weather API](https://open-meteo.com/en/docs/historical-weather-api) ·
+[forecast API](https://open-meteo.com/en/docs) ·
+[pricing](https://open-meteo.com/en/pricing)
+
+Hackathon: [Winter Hacks](https://www.wemakedevs.org/aws/winter) ·
+[rules](https://www.wemakedevs.org/aws/winter/rules) ·
+[announcement](https://www.wemakedevs.org/blogs/announcing-winter-hacks)
+
+Projects reviewed: [R-Gaurav/train-delay-estimation](https://github.com/R-Gaurav/train-delay-estimation) ·
+[Kapoor9/Kalyon](https://github.com/Kapoor9/Kalyon) ·
+[Pranav3536/RailSense](https://github.com/Pranav3536/RailSense) ·
+[Mandeep2807/RailPulse-AI](https://github.com/Mandeep2807/RailPulse-AI) ·
+[ritika913/IndianRailways-DelayPrediction](https://github.com/ritika913/IndianRailways-DelayPrediction) ·
+[shraddhavayachal/irctc-train-delay-prediction](https://github.com/shraddhavayachal/irctc-train-delay-prediction) ·
+[CODERGURU26/Indian-Railways-Delay-Intelligence-System](https://github.com/CODERGURU26/Indian-Railways-Delay-Intelligence-System) ·
+[vstflugel/indian-railway-dataset](https://github.com/vstflugel/indian-railway-dataset)

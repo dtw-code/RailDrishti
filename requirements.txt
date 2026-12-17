@@ -1,0 +1,11 @@
+pandas>=2.2
+pyarrow>=16
+lightgbm>=4.5
+scikit-learn>=1.5
+requests>=2.32
+huggingface_hub>=0.25
+fastapi>=0.115
+uvicorn>=0.30
+mangum>=0.19
+boto3>=1.35
+matplotlib>=3.9
