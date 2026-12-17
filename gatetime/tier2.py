@@ -188,10 +188,27 @@ class RemainingStore:
                  as_of=None):
         df = runs.merge(cutoffs, on=KEY, how="inner")
         df["start_date"] = pd.to_datetime(df["start_date"])
-        if as_of is not None:
-            df = df[df["start_date"] < pd.Timestamp(as_of)]
         df = df[df["target_delay_min"].notna()
                 & df["cutoff_delay_min"].notna()].copy()
+
+        # A run's remaining-delay outcome is only knowable once the train has
+        # ACTUALLY ARRIVED. Filtering on start_date would admit journeys that
+        # began before the boundary but finished after it -- an overnight train
+        # leaving on 30 Nov and arriving 1 Dec was still in motion at the
+        # cutoff, so its outcome did not exist yet.
+        df["completed_at"] = (
+            pd.to_datetime(df["sched_arrival"])
+            + pd.to_timedelta(df["target_delay_min"], unit="m")
+        )
+        self.excluded_in_flight = 0
+        if as_of is not None:
+            boundary = pd.Timestamp(as_of)
+            if boundary.tzinfo is None and df["completed_at"].dt.tz is not None:
+                boundary = boundary.tz_localize(df["completed_at"].dt.tz)
+            started_before = df["start_date"] < pd.Timestamp(as_of)
+            finished_before = df["completed_at"] < boundary
+            self.excluded_in_flight = int((started_before & ~finished_before).sum())
+            df = df[finished_before]
         df["remaining"] = df["target_delay_min"] - df["cutoff_delay_min"]
         df["delay_bucket"] = [_bucket(d) for d in df["cutoff_delay_min"]]
 
@@ -254,44 +271,249 @@ class RemainingStore:
 
 
 # --------------------------------------------------------------------------
-# Verdict: already missed vs merely running late
+# Verdict states
 # --------------------------------------------------------------------------
 
-ALREADY_MISSED = "already_missed"
-AT_RISK = "at_risk"
+# Three DISTINCT states. The earlier single "already_missed" conflated a
+# historical limitation with a factual impossibility, which is not a claim the
+# data can support: a train making up more time than ever recorded is unlikely,
+# not impossible.
+DEADLINE_MISSED = "DEADLINE_MISSED"          # the deadline has actually passed
+EXTREMELY_UNLIKELY = "EXTREMELY_UNLIKELY"    # beyond observed recovery
+AT_RISK = "AT_RISK"                          # achievable but uncertain
 
 
 def reassess(est: RemainingEstimate, slack_min: float,
+             now: pd.Timestamp | None = None,
+             deadline: pd.Timestamp | None = None,
+             arrived: bool = False,
              persistence_only: bool = False) -> dict:
-    """Tier 2 deadline risk for one running train.
+    """Tier 2 deadline risk for one train, given what was observed at the cutoff.
 
-    `slack_min` is minutes of delay the trip can absorb (tier1.minutes_of_slack).
+    `slack_min` is the delay the trip can absorb (tier1.minutes_of_slack).
+    `now` and `deadline` are needed to tell a *passed* deadline from an
+    unlikely one; without them the function never claims DEADLINE_MISSED.
     """
     required_recovery = est.cutoff_delay - slack_min
+    p = (0.95 if est.cutoff_delay > slack_min else 0.05) if persistence_only \
+        else est.exceedance(slack_min)
 
-    # "Already missed" is a factual claim, not a high probability: the train
-    # would have to make up more time than has EVER been made up from here.
-    if required_recovery > 0 and required_recovery > est.best_recovery:
-        return {
-            "status": ALREADY_MISSED, "p_miss": 1.0,
-            "level": est.level, "n": est.n, "observation": est.observation,
-            "required_recovery_min": round(required_recovery, 1),
-            "best_recovery_min": round(est.best_recovery, 1),
-            "message": (f"already {est.cutoff_delay:.0f} min down with "
-                        f"{slack_min:.0f} min of buffer; it has never made up "
-                        f"{required_recovery:.0f} min from here"),
-        }
-
-    if persistence_only:
-        p = 0.95 if est.cutoff_delay > slack_min else 0.05
-    else:
-        p = est.exceedance(slack_min)
-
-    return {
-        "status": AT_RISK, "p_miss": round(p, 4),
+    base = {
         "level": est.level, "n": est.n, "observation": est.observation,
         "required_recovery_min": round(max(required_recovery, 0.0), 1),
+        "best_recovery_observed_min": round(est.best_recovery, 1),
         "predicted_final_median": round(est.final_quantile(0.5), 1),
         "predicted_final_low": round(est.final_quantile(0.1), 1),
         "predicted_final_high": round(est.final_quantile(0.9), 1),
     }
+
+    # 1. The deadline has actually passed and the train is not there yet.
+    #    This is the only state that is a matter of fact.
+    if now is not None and deadline is not None and not arrived:
+        if pd.Timestamp(now) >= pd.Timestamp(deadline):
+            return {**base, "status": DEADLINE_MISSED, "p_miss": 1.0,
+                    "message": "the deadline has passed and the train has not "
+                               "arrived"}
+
+    # 2. Still achievable, but it would need a recovery never recorded from
+    #    here. High probability of missing -- NOT certainty.
+    if required_recovery > 0 and required_recovery > est.best_recovery:
+        return {**base, "status": EXTREMELY_UNLIKELY, "p_miss": round(p, 4),
+                "message": (f"{est.cutoff_delay:.0f} min down with "
+                            f"{slack_min:.0f} min of buffer: it would need to "
+                            f"make up {required_recovery:.0f} min, more than "
+                            f"the {est.best_recovery:.0f} min best ever "
+                            f"recorded from here")}
+
+    # 3. Achievable and uncertain.
+    return {**base, "status": AT_RISK, "p_miss": round(p, 4)}
+
+
+# ==========================================================================
+# T2.3 — tier handover
+# ==========================================================================
+
+# An observation older than this is stale: the train has moved on and the
+# reading no longer describes where it is.
+MAX_OBSERVATION_AGE_MIN = 180
+
+# Observation kinds that are sufficient on their own to move to Tier 2.
+# Pre-departure is deliberately NOT here: before the train leaves there is no
+# train-specific evidence, and weather or congestion must not move a number.
+ELIGIBLE_FOR_TIER2 = {OBS_EN_ROUTE, OBS_ORIGIN_ARRIVAL, OBS_ORIGIN_DEPARTURE}
+
+TIER1_BASIS = "historical"
+TIER2_BASIS = "observation_conditioned"
+
+
+@dataclass
+class Observation:
+    """A train-specific reading that may justify leaving Tier 1."""
+
+    station_code: str
+    observed_at: pd.Timestamp
+    delay_min: float
+    kind: str
+
+    def age_minutes(self, now: pd.Timestamp) -> float:
+        return (pd.Timestamp(now)
+                - pd.Timestamp(self.observed_at)).total_seconds() / 60
+
+    def is_stale(self, now: pd.Timestamp,
+                 max_age: int = MAX_OBSERVATION_AGE_MIN) -> bool:
+        return self.age_minutes(now) > max_age
+
+    def eligible(self) -> bool:
+        return self.kind in ELIGIBLE_FOR_TIER2
+
+
+def _explain(prev_p: float | None, new_p: float | None,
+             obs: Observation, now: pd.Timestamp) -> str:
+    """Say why the number moved. A silent change is never acceptable."""
+    where = f"{obs.station_code}"
+    when = pd.Timestamp(obs.observed_at).strftime("%H:%M")
+    late = (f"{obs.delay_min:.0f} min late" if obs.delay_min > 0
+            else f"{abs(obs.delay_min):.0f} min early" if obs.delay_min < 0
+            else "on time")
+    if prev_p is None or new_p is None:
+        return f"now using a live reading: {late} at {where} ({when})"
+    direction = "rose" if new_p > prev_p else "fell" if new_p < prev_p else "held"
+    return (f"risk {direction} from {prev_p:.0%} to {new_p:.0%}: this train was "
+            f"{late} at {where} at {when}, which its history alone could not "
+            f"anticipate")
+
+
+def assess_journey(
+    *,
+    dist: "object",                      # tier1.Distribution
+    slack_min: float,
+    store: RemainingStore | None = None,
+    observation: Observation | None = None,
+    now: pd.Timestamp | None = None,
+    deadline: pd.Timestamp | None = None,
+    train_number: str = "",
+    dest_code: str = "",
+    arrived: bool = False,
+    warnings: list[str] | None = None,
+    previous: dict | None = None,
+) -> dict:
+    """One assessment for one train, choosing its tier from the INFORMATION.
+
+    Tier 1 until a train-specific observation exists; Tier 2 once one does.
+    The switch is driven by evidence, never by a clock or a horizon.
+
+    `warnings` (fog, corridor congestion) are carried through untouched and
+    never alter `p_miss` — they are context for the traveller, not validated
+    numerical adjustments.
+    """
+    from . import tier1  # local import keeps the module import-cycle-free
+
+    now = pd.Timestamp(now) if now is not None else None
+    warnings = list(warnings or [])
+
+    # ---- Tier 1: historical risk, always computed as the fallback floor ----
+    t1 = tier1.deadline_risk(dist, slack_min)
+    t1_verdict, t1_reason = tier1.verdict(t1["p_miss"], dist, t1["status"])
+    result = {
+        "tier": 1,
+        "basis": TIER1_BASIS,
+        "state": (AT_RISK if t1["status"] == "ok" else t1["status"].upper()),
+        "p_miss": t1["p_miss"],
+        "verdict": t1_verdict,
+        "reason": t1_reason,
+        "n_runs": dist.n_runs,
+        "observation": None,
+        "warnings": warnings,
+        "change_reason": None,
+    }
+
+    # ---- decide whether an observation justifies Tier 2 -------------------
+    if observation is None or store is None:
+        result["change_reason"] = "no train-specific observation yet"
+        return _guard_regression(result, previous)
+
+    if not observation.eligible():
+        result["change_reason"] = (
+            f"observation kind {observation.kind!r} is not sufficient for a "
+            "dynamic estimate; staying on historical risk")
+        return _guard_regression(result, previous)
+
+    obs_meta = {
+        "station_code": observation.station_code,
+        "observed_at": str(observation.observed_at),
+        "delay_min": float(observation.delay_min),
+        "kind": observation.kind,
+        "age_min": (round(observation.age_minutes(now), 1)
+                    if now is not None else None),
+        "stale": bool(observation.is_stale(now)) if now is not None else False,
+    }
+
+    if now is not None and observation.is_stale(now):
+        # Do NOT quietly fall back: say the reading went stale and keep the
+        # historical floor, flagged.
+        result["observation"] = obs_meta
+        result["change_reason"] = (
+            f"last reading from {observation.station_code} is "
+            f"{obs_meta['age_min']:.0f} min old (limit "
+            f"{MAX_OBSERVATION_AGE_MIN}); showing historical risk instead")
+        result["warnings"] = warnings + ["live tracking is stale"]
+        return _guard_regression(result, previous)
+
+    # ---- Tier 2: observation-conditioned risk -----------------------------
+    est = store.estimate(train_number, dest_code, observation.station_code,
+                         float(observation.delay_min), observation.kind)
+    r2 = reassess(est, slack_min, now=now, deadline=deadline, arrived=arrived)
+
+    out = {
+        "tier": 2,
+        "basis": TIER2_BASIS,
+        "state": r2["status"],
+        "p_miss": r2["p_miss"],
+        "verdict": _verdict_from_state(r2),
+        "reason": r2.get("message") or _explain(t1["p_miss"], r2["p_miss"],
+                                                observation, now or
+                                                observation.observed_at),
+        "n_runs": r2["n"],
+        "support_level": r2["level"],
+        "observation": obs_meta,
+        "predicted_final_median": r2["predicted_final_median"],
+        "predicted_final_low": r2["predicted_final_low"],
+        "predicted_final_high": r2["predicted_final_high"],
+        "historical_p_miss": t1["p_miss"],
+        "warnings": warnings,
+        "change_reason": _explain(t1["p_miss"], r2["p_miss"], observation,
+                                  now or observation.observed_at),
+    }
+    return _guard_regression(out, previous)
+
+
+def _verdict_from_state(r2: dict) -> str:
+    from .tier1 import AVOID, RISKY, SAFE
+    if r2["status"] in (DEADLINE_MISSED, EXTREMELY_UNLIKELY):
+        return AVOID
+    p = r2["p_miss"]
+    return SAFE if p <= 0.10 else RISKY if p <= 0.35 else AVOID
+
+
+def _guard_regression(new: dict, previous: dict | None) -> dict:
+    """Never let a less-informed estimate silently replace a better one.
+
+    If we already had an observation-conditioned estimate from a NEWER reading,
+    a historical fallback must not overwrite it without saying so.
+    """
+    if not previous:
+        return new
+    prev_basis = previous.get("basis")
+    if prev_basis == TIER2_BASIS and new["basis"] == TIER1_BASIS:
+        prev_obs = (previous.get("observation") or {}).get("observed_at")
+        new_obs = (new.get("observation") or {}).get("observed_at")
+        if prev_obs and (new_obs is None or str(new_obs) <= str(prev_obs)):
+            kept = dict(previous)
+            kept["warnings"] = list(previous.get("warnings", [])) + [
+                "no newer reading; showing the last live assessment"]
+            kept["change_reason"] = (
+                "kept the previous live assessment: the only newer information "
+                "available was historical, which would have been a regression")
+            kept["superseded_by_fallback"] = False
+            return kept
+    return new

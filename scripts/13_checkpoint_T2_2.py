@@ -161,24 +161,31 @@ def main() -> int:
     check("never exactly 0 or 1", all(0 < p < 1 for p in ps))
 
     # ---- already missed vs running late --------------------------------
-    print("\nAlready missed vs running late:")
-    miss = late = 0
+    # T2.3 replaced the single "already_missed" state with three distinct ones.
+    # Here, with no `now`/`deadline` supplied, DEADLINE_MISSED can never fire —
+    # which is the point: a passed deadline is a matter of fact, not something
+    # inferable from history alone.
+    print("\nState classification (45 min buffer, no clock supplied):")
+    counts = {tier2.EXTREMELY_UNLIKELY: 0, tier2.AT_RISK: 0,
+              tier2.DEADLINE_MISSED: 0}
     examples = []
     for i, r in enumerate(te.itertuples()):
-        slack = 45.0
-        res = tier2.reassess(ests[i], slack)
-        if res["status"] == tier2.ALREADY_MISSED:
-            miss += 1
-            if len(examples) < 3:
-                examples.append((r.train_number, res["message"]))
-        else:
-            late += 1
-    print(f"  already_missed {miss:,}   at_risk {late:,}  (45 min buffer)")
+        res = tier2.reassess(ests[i], 45.0)
+        counts[res["status"]] += 1
+        if res["status"] == tier2.EXTREMELY_UNLIKELY and len(examples) < 3:
+            examples.append((r.train_number, res["message"]))
+    for k, v in counts.items():
+        print(f"  {k:20s} {v:,}")
     for tn, m in examples:
         print(f"    {tn}: {m}")
-    check("already-missed is distinguished", miss > 0 and late > 0)
-    check("already-missed reports a factual reason",
-          all("never made up" in m for _, m in examples) if examples else True)
+    check("unlikely and at-risk are distinguished",
+          counts[tier2.EXTREMELY_UNLIKELY] > 0 and counts[tier2.AT_RISK] > 0)
+    check("no DEADLINE_MISSED without a clock",
+          counts[tier2.DEADLINE_MISSED] == 0,
+          "a passed deadline is a fact, not a historical inference")
+    check("message cites the record, not an impossibility",
+          all("best ever recorded" in m for _, m in examples)
+          if examples else True)
 
     # ---- fallbacks ------------------------------------------------------
     print("\nFallbacks:")
