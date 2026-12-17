@@ -450,6 +450,61 @@ history-driven verdict. The UI barely changes. The claim does.
 > an answer. Finding out on Saturday that the relationship isn't there is the
 > one failure mode that cannot be recovered inside this hackathon.
 
+#### C4 RESULT — passed, 17 Dec 2026
+
+6,037 corridor runs (Feb 2025 – Dec 2026), 100% matched to weather, 4,620
+night-departing. Arrival delay at destination by lowest visibility along route:
+
+| vis_min | runs | median | p90 | mean |
+| --- | --- | --- | --- | --- |
+| <200 m | 112 | **142.0** | 359.8 | 174.5 |
+| 200–500 | 27 | 90.0 | 420.4 | 156.3 |
+| 500–1k | 12 | 173.5 | 337.4 | 192.2 |
+| 1k–2k | 42 | 57.0 | 296.6 | 105.4 |
+| 2k–5k | 523 | 55.0 | 246.8 | 96.9 |
+| >5k | 3904 | **23.0** | 228.0 | 75.8 |
+
+**Gap: 119 minutes.** The middle buckets are non-monotone, but they hold 12–42
+runs each — that is noise, not structure. The three well-populated buckets
+(112 / 523 / 3904) are cleanly ordered.
+
+**The seasonality control (`scripts/04_fog_controlled.py`) — run this before you
+make the claim in public.** December–January is the fog season *and* peak travel
+*and* when Indian Railways imposes network-wide fog speed restrictions, so a raw
+gap partly measures "it is January". Holding the month fixed:
+
+| slice | foggy (<500 m) | clear (>5 km) | gap |
+| --- | --- | --- | --- |
+| December only | 200.0 min (n=52) | 52.0 min (n=323) | **+148.0** |
+| January only | 127.5 min (n=52) | 54.0 min (n=181) | **+73.5** |
+| **Dec+Jan+Feb** | 148.5 min (n=118) | 50.5 min (n=716) | **+98.0** |
+| **October (control)** | 20.5 min (n=16) | 24.0 min (n=518) | **−3.5** |
+
+**Fog survives the control at +98 minutes.** And October is a clean
+falsification test: fog there does *nothing* (−3.5 min), which is exactly what
+you expect if the mechanism is genuine winter radiation fog rather than a
+calendar artefact. A signal that appears only where the physics exists is far
+more convincing than a big raw number.
+
+This decomposes into a pitch you can defend line by line:
+
+- Clear non-winter night → **~24 min** late (the corridor's baseline)
+- Clear *winter* night → **~50 min** (+26: speed restrictions, crowding)
+- **Foggy winter night → ~148 min** (+98 more: this is the fog cost)
+
+**Modelling implications — these change what you build:**
+
+- Fog rate by month is **0.0% from March to September**, 9.9% in December,
+  20.4% in January. The fog features are *inert for seven months of the year*,
+  and the training set is dominated by those months. `month` must be in the
+  feature set so the model can learn when fog features apply at all. Consider
+  also training/reporting on a winter-only subset.
+- **Only 118 foggy winter runs.** That is the honest limit on this claim — enough
+  to establish the effect, not enough to be precise about its size. Say "about
+  an hour and a half" and show the sample size; do not quote 98.0.
+- Clear-night p90 is already 228 min, so the *tail* is heavy even in good
+  weather. Your "1 night in 10" framing matters as much as the median.
+
 ### Day 1 — Friday 18 Dec: the model
 
 **C5 · Leak-free feature table (morning).**
@@ -626,7 +681,8 @@ leave SageMaker alone.
 
 | Risk | Reality | Mitigation |
 | --- | --- | --- |
-| **No fog↔delay signal** | Possible. The honest repos beat persistence by 1–5% | C4 settles it on **Day 0**. Fallback keeps the product, drops the claim |
+| ~~No fog↔delay signal~~ | **RESOLVED 17 Dec. C4 passed: +119 min raw, +98 min after controlling for month, −3.5 min in October as a control.** See §7 | Thesis confirmed. Remaining risk is sample size: 118 foggy winter runs |
+| **Fog features inert most of the year** | Confirmed: 0% fog rate Mar–Sep, 20.4% in January | Include `month`; report a winter-only slice alongside the full test set |
 | **Leakage inflates results** | The most likely silent failure | Build-failing assertion in C5; always report baselines |
 | **RailRadar quota exhausted** | 500/month is genuinely tight | Cache-first client, committed offline fixtures, monitor `X-RateLimit-Remaining-Month` |
 | **Wrong Open-Meteo host** | Would gut the project | C3 hard gate on null visibility |

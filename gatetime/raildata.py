@@ -47,17 +47,35 @@ def list_files() -> dict[str, list[str]]:
     }
 
 
-def _read(files: list[str], source: str) -> pd.DataFrame:
+def stations_of_interest() -> list[str]:
+    """Every station code any downstream step needs.
+
+    The full dataset is ~28M stop rows across 434 files, which will not fit in
+    memory. But we only ever touch ~16 codes: the origin and destination sets,
+    plus the weather waypoints. Pushing that predicate into the Parquet read
+    turns an impossible load into a cheap one.
+    """
+    return sorted(
+        set(config.ORIGIN_STATIONS)
+        | set(config.DEST_STATIONS)
+        | set(config.WAYPOINTS)
+    )
+
+
+def _read(files: list[str], source: str, codes: list[str]) -> pd.DataFrame:
     from huggingface_hub import hf_hub_download
 
+    flt = [("station_code", "in", codes)]
     frames = []
     for i, fn in enumerate(files, 1):
         local = hf_hub_download(config.HF_REPO, fn, repo_type="dataset")
-        df = pd.read_parquet(local)
+        df = pd.read_parquet(local, filters=flt)
         df = df[[c for c in KEEP if c in df.columns]]
-        frames.append(df)
-        if i % 25 == 0 or i == len(files):
-            print(f"  {source}: {i}/{len(files)} files")
+        if len(df):
+            frames.append(df)
+        if i % 50 == 0 or i == len(files):
+            kept = sum(len(f) for f in frames)
+            print(f"  {source}: {i}/{len(files)} files, {kept:,} rows kept")
     if not frames:
         return pd.DataFrame(columns=KEEP)
     out = pd.concat(frames, ignore_index=True)
@@ -65,14 +83,21 @@ def _read(files: list[str], source: str) -> pd.DataFrame:
     return out
 
 
-def load_stops(include_kaggle: bool = True) -> pd.DataFrame:
-    """All stop records from both sources."""
+def load_stops(include_kaggle: bool = True, path=None) -> pd.DataFrame:
+    """Stop records at the corridor's stations only, from both sources."""
+    path = path or (config.DATA / "corridor_stops.parquet")
+    if path.exists():
+        return pd.read_parquet(path)
+
+    codes = stations_of_interest()
+    print(f"  filtering to {len(codes)} station codes: {', '.join(codes)}")
     files = list_files()
-    parts = [_read(files["daily"], "daily")]
+    parts = [_read(files["daily"], "daily", codes)]
     if include_kaggle:
-        parts.append(_read(files["kaggle"], "kaggle"))
+        parts.append(_read(files["kaggle"], "kaggle", codes))
     stops = pd.concat(parts, ignore_index=True)
     stops["start_date"] = pd.to_datetime(stops["start_date"]).dt.date
+    stops.to_parquet(path, index=False)
     return stops
 
 
