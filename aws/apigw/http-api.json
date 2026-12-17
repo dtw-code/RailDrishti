@@ -24,10 +24,13 @@
     "rateLimit": 5,
     "burstLimit": 10,
     "_comment": [
-      "Explicit, as the guardrails require. This bounds the RATE, not the",
-      "total: sustained traffic at 5/s is still ~13M requests a month, far",
-      "past the 1M free tier. Only the budget alerts see that, and an alert",
-      "is not a cap."
+      "5 requests/second, burst 10, as proposed and retained by the owner.",
+      "Explicit, as the guardrails require, and set before the endpoint is",
+      "publicly reachable. It bounds the RATE and nothing else: 5/s sustained",
+      "is ~13M requests a month, and a throttle is not a spending cap any more",
+      "than a budget alert is. The burst of 10 matches the account's ceiling of",
+      "10 concurrent executions, so the gateway cannot queue work the function",
+      "has no capacity to take."
     ]
   },
   "cors": {
@@ -35,8 +38,13 @@
       "http://localhost:5173",
       "http://127.0.0.1:5173"
     ],
-    "allowMethods": ["GET", "OPTIONS"],
-    "allowHeaders": ["content-type"],
+    "allowMethods": [
+      "GET",
+      "OPTIONS"
+    ],
+    "allowHeaders": [
+      "content-type"
+    ],
     "allowCredentials": false,
     "maxAge": 300,
     "_comment": [
@@ -47,6 +55,27 @@
       "The Amplify origin is added at A5, when it exists; until then these are",
       "the Vite dev origins. Never '*': it is useless the moment credentials",
       "are involved and hides mistakes until they matter."
+    ]
+  },
+  "environment": {
+    "GATETIME_OFFLINE": "1",
+    "GATETIME_ALLOWED_ORIGINS": "",
+    "_comment": [
+      "GATETIME_OFFLINE stops the serving path reaching Open-Meteo even if",
+      "the weather artefact goes missing. GATETIME_ALLOWED_ORIGINS empty",
+      "hands CORS to the gateway alone."
+    ]
+  },
+  "accessLogging": {
+    "enabled": false,
+    "deferred_to": "A6",
+    "_comment": [
+      "Deliberately off. Access logs bill CloudWatch Logs ingest per request,",
+      "which on a public unauthenticated endpoint is a cost that scales with",
+      "whatever traffic arrives. The Lambda's own logs stay on at 7-day",
+      "retention, and API Gateway's standard metrics (Count, 4xx, 5xx,",
+      "Latency, IntegrationLatency) are free and need no configuration, so",
+      "a throttling spike or an error burst is still visible."
     ]
   }
 }

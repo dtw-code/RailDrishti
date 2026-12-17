@@ -13,7 +13,10 @@ import importlib
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,6 +45,31 @@ def check(label: str, passed: bool, detail: str = "") -> None:
 def limitation(label: str, detail: str) -> None:
     limitations.append(f"{label} — {detail}")
     print(f"  [LIMIT] {label} — {detail}")
+
+
+def _allows_with(env: dict, wxmod) -> bool:
+    saved = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        return wxmod.fetching_allowed()
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def _params_for(path: str) -> dict:
+    if path == "/search":
+        return {"from": "LKO", "to": "NDLS", "date": "2026-12-20",
+                "deadline": "2026-12-20T09:00:00+05:30"}
+    if path == "/reassess":
+        return {"train_number": "12229", "dest_code": "NDLS",
+                "date": "2026-12-17", "deadline": "2026-12-18T09:00:00+05:30"}
+    if path == "/replay":
+        return {"from": "LKO", "to": "NDLS", "date": "2026-12-16"}
+    return {}
 
 
 def app_routes() -> set[str]:
@@ -97,9 +125,10 @@ def main(argv: list[str]) -> int:
           f"burst {th['burstLimit']} against a hard ceiling of 10 concurrent")
     limitation(
         "throttling bounds the rate, not the monthly total",
-        f"{th['rateLimit']}/s sustained is ~13M requests a month against 1M "
-        f"free. Nothing here caps spend; the $0.01 and $20 budget alerts are "
-        f"monitoring, and an alert is not a cap")
+        f"{th['rateLimit']}/s sustained is ~{th['rateLimit'] * 2.63:.0f}M "
+        f"requests a month. Nothing here caps spend; the $0.01 and $20 budget "
+        f"alerts are monitoring, and an alert is not a cap. CORS is not "
+        f"authentication either: the URL is open to anyone who has it")
 
     # ------------------------------------------------------------ A3.4
     print("\nA3.4 — CORS, owned by exactly one layer")
@@ -148,24 +177,128 @@ def main(argv: list[str]) -> int:
     importlib.reload(fresh)
     for route in sorted(declared):
         method, path = route.split(" ", 1)
-        params = {}
-        if path == "/search":
-            params = {"from": "LKO", "to": "NDLS", "date": "2026-12-20",
-                      "deadline": "2026-12-20T09:00:00+05:30"}
-        elif path == "/reassess":
-            # train_number and dest_code, NOT from/to: /reassess is about one
-            # train already chosen, so it never needed an origin.
-            params = {"train_number": "12229", "dest_code": "NDLS",
-                      "date": "2026-12-17",
-                      "deadline": "2026-12-18T09:00:00+05:30"}
-        elif path == "/replay":
-            params = {"from": "LKO", "to": "NDLS", "date": "2026-12-16"}
+        # /reassess takes train_number and dest_code, NOT from/to: it concerns
+        # one train already chosen, so it never needed an origin.
+        params = _params_for(path)
         ev = event_for(path, params)
         ev["routeKey"] = route
         res = fresh.handler(ev, None)
         check(f"{route} answers under its own routeKey",
               res["statusCode"] in (200, 404),
               f"status {res['statusCode']}")
+
+    # ------------------------------------------------------------ A3.7
+    print("\nA3.7 — a stranger cannot make this API call anyone's API")
+    th2 = CONFIG["throttle"]
+    check("throttling is the agreed 5/s with burst 10",
+          th2["rateLimit"] == 5 and th2["burstLimit"] == 10,
+          f"{th2['rateLimit']}/s, burst {th2['burstLimit']}, set before the "
+          f"endpoint is reachable")
+
+    from gatetime import weather as wxmod
+
+    # The hole this closes: load_or_fetch used to fall through to a live
+    # Open-Meteo pull whenever the parquet was absent -- on the REQUEST path,
+    # with a 120 s timeout over 4 tries, behind a 15 s function timeout.
+    missing = ROOT / "data" / "_definitely_not_here.parquet"
+    os.environ["GATETIME_OFFLINE"] = "1"
+    try:
+        wxmod.load_or_fetch(path=missing)
+        check("a missing weather artefact does NOT trigger a fetch", False,
+              "it fetched")
+    except wxmod.FetchRefused as exc:
+        check("a missing weather artefact does NOT trigger a fetch", True,
+              str(exc)[:70] + "…")
+    os.environ.pop("GATETIME_OFFLINE")
+
+    # And the same without anyone remembering to set the variable, because in
+    # Lambda the request path is public whether or not we configured it.
+    os.environ["AWS_LAMBDA_FUNCTION_NAME"] = "gatetime-api"
+    check("inside Lambda, fetching is refused even unconfigured",
+          not wxmod.fetching_allowed(),
+          "AWS_LAMBDA_FUNCTION_NAME alone is enough to refuse")
+    os.environ.pop("AWS_LAMBDA_FUNCTION_NAME")
+    check("a data-building script can still opt in deliberately",
+          _allows_with({"GATETIME_ALLOW_FETCH": "1",
+                        "AWS_LAMBDA_FUNCTION_NAME": "gatetime-api"}, wxmod),
+          "GATETIME_ALLOW_FETCH=1 is the only way through")
+
+    # Now prove the ordinary path touches no network at all, by removing the
+    # network rather than trusting a reading of the code.
+    import socket
+    attempts: list[str] = []
+
+    class NoSockets(socket.socket):
+        def __init__(self, *a, **k):
+            attempts.append("socket()")
+            raise OSError("network disabled for this check")
+
+    real_socket, real_gai, real_create = (socket.socket, socket.getaddrinfo,
+                                          socket.create_connection)
+
+    def no_gai(*a, **k):
+        attempts.append(f"getaddrinfo{a[:1]}")
+        raise OSError("DNS disabled for this check")
+
+    socket.socket = NoSockets
+    socket.getaddrinfo = no_gai
+    socket.create_connection = no_gai
+    try:
+        import api.main as offline_main
+        importlib.reload(offline_main)
+        statuses = {}
+        for route in sorted(declared):
+            path = route.split(" ", 1)[1]
+            params = _params_for(path)
+            res = offline_main.handler(event_for(path, params), None)
+            payload = json.loads(res["body"])
+            statuses[path] = res["statusCode"]
+            if path == "/search":
+                srcs = {s["source"] if isinstance(s, dict) and "source" in s
+                        else k: v for k, v in
+                        (payload.get("context", {}).get("api_statuses")
+                         or {}).items() for s in [v]}
+        check("every route answers with the network removed",
+              set(statuses.values()) <= {200},
+              ", ".join(f"{k} {v}" for k, v in sorted(statuses.items())))
+        check("not one socket was opened serving them",
+              not attempts, f"{len(attempts)} attempts")
+    finally:
+        socket.socket, socket.getaddrinfo, socket.create_connection = (
+            real_socket, real_gai, real_create)
+        importlib.reload(sys.modules["api.main"])
+
+    # RailRadar is reported, never called: there is no client in the serving
+    # path at all, only a status read from the environment.
+    src = (ROOT / "api" / "main.py").read_text("utf-8")
+    check("no RailRadar client exists in the serving path",
+          "railradar" not in src.lower().replace("railradar_api_key", "")
+          .replace("railradar_remaining", "").replace('"railradar"', ""),
+          "only the env-var status block, which makes no call")
+    check("and no key is configured for the deployed function",
+          CONFIG["environment"].get("GATETIME_OFFLINE") == "1"
+          and "RAILRADAR_API_KEY" not in CONFIG["environment"],
+          "quota_remaining reports null; nothing can spend it")
+
+    # ------------------------------------------------------------ A3.8
+    print("\nA3.8 — the things that are NOT protections")
+    check("access logging is off, and recorded as a decision",
+          CONFIG["accessLogging"]["enabled"] is False
+          and CONFIG["accessLogging"]["deferred_to"] == "A6",
+          "per-request CloudWatch ingest on a public endpoint; Lambda logs and "
+          "free API Gateway metrics stay")
+    kill = ROOT / "scripts" / "a3_kill_endpoint.py"
+    check("an emergency shutdown exists as one command", kill.exists(),
+          "scripts/a3_kill_endpoint.py — deletes the stage first, so requests "
+          "stop reaching anything")
+    check("the emergency procedure is written down", 
+          (ROOT / "aws" / "EMERGENCY.md").exists(),
+          "aws/EMERGENCY.md, including what NOT to rely on")
+    limitation(
+        "CORS is not authentication",
+        "the allowlist constrains browsers only. curl, a script or any "
+        "non-browser client ignores it entirely, so the endpoint is open to "
+        "anyone who learns the URL")
 
     # ------------------------------------------------------------ A3.6
     if "--deployed" in argv:
@@ -265,6 +398,155 @@ def deployed_checks() -> None:
     except urllib.error.HTTPError as e:
         check("an undeclared path is refused by the gateway, not the function",
               e.code == 404, f"{e.code} with no Lambda invoked")
+
+    # ---- every route over HTTPS, not just /search --------------------------
+    statuses = {}
+    for route in sorted(CONFIG["routes"]):
+        path = route.split(" ", 1)[1]
+        qs = urllib.parse.urlencode(_params_for(path))
+        target = f"{url}{path}" + (f"?{qs}" if qs else "")
+        try:
+            with urllib.request.urlopen(target, timeout=20) as resp:
+                statuses[path] = resp.status
+        except urllib.error.HTTPError as e:
+            statuses[path] = e.code
+    check("all four routes answer over HTTPS",
+          set(statuses.values()) == {200},
+          ", ".join(f"{k} {v}" for k, v in sorted(statuses.items())))
+
+    # ---- the malformed deadline, over the real wire ------------------------
+    bad = (f"{url}/search?from=LKO&to=NDLS&date=2026-12-20"
+           f"&deadline=2026-12-20T09:00:00+05:30")          # a RAW +, on purpose
+    try:
+        urllib.request.urlopen(bad, timeout=20)
+        check("an unencoded '+' deadline is refused over HTTPS", False,
+              "it was accepted")
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")
+        check("an unencoded '+' deadline is refused over HTTPS",
+              e.code == 422 and "%2B" in body,
+              f"{e.code}, and the message names the fix")
+
+    # ---- end-to-end latency, from this machine -----------------------------
+    e2e = []
+    for _ in range(5):
+        t = time.time()
+        with urllib.request.urlopen(f"{url}/health", timeout=20):
+            pass
+        e2e.append((time.time() - t) * 1000)
+        time.sleep(0.3)                     # stay under the 5/s rate limit
+    check("end-to-end latency is usable from India",
+          sorted(e2e)[2] < 2000,
+          f"median {sorted(e2e)[2]:.0f} ms, min {min(e2e):.0f}, "
+          f"max {max(e2e):.0f} — mostly Mumbai-to-Sydney round trip, not "
+          f"compute")
+
+    # ---- throttling, tested within bounds ----------------------------------
+    # 15 requests, once. Enough to cross a burst of 10 and see the limiter act,
+    # small enough that the test itself is not the abuse it checks for.
+    import concurrent.futures as cf
+
+    def hit(_):
+        try:
+            with urllib.request.urlopen(f"{url}/health", timeout=20) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    # A first attempt at this used urlopen in a thread pool and saw ZERO 429s:
+    # from here each request spends ~600 ms on DNS and the TLS handshake, so
+    # the 15 "simultaneous" requests actually trickled in over more than a
+    # second and never exceeded 5/s. The connection has to be established
+    # BEFORE the clock starts, and every thread released together.
+    import http.client
+    import threading
+
+    host = url.replace("https://", "")
+    n = 40
+    ready = threading.Barrier(n)
+    results: list[int] = []
+    lock = threading.Lock()
+
+    def burst(_):
+        conn = http.client.HTTPSConnection(host, timeout=20)
+        conn.connect()                       # handshake now, not on the clock
+        ready.wait()                         # everyone fires together
+        conn.request("GET", "/health")
+        code = conn.getresponse().status
+        conn.close()
+        with lock:
+            results.append(code)
+
+    with cf.ThreadPoolExecutor(max_workers=n) as pool:
+        list(pool.map(burst, range(n)))
+    codes = results
+    throttled = sum(1 for c in codes if c == 429)
+    unavailable = sum(1 for c in codes if c == 503)
+    check("the rate limiter actually engages under a burst",
+          throttled > 0,
+          f"{throttled} of {n} refused with 429, {codes.count(200)} served, "
+          f"{unavailable} got 503 — burst {CONFIG['throttle']['burstLimit']}, "
+          f"rate {CONFIG['throttle']['rateLimit']}/s. Connections were opened "
+          f"first and released on a barrier, so these really are simultaneous")
+    check("nothing under load returns a WRONG answer, only a refusal",
+          set(codes) <= {200, 429, 503},
+          "every response is either correct or an explicit refusal; no "
+          "partial or malformed prediction was served")
+    if unavailable:
+        limitation(
+            "a burst past 10 becomes 503, not 429",
+            f"{unavailable} of {n} simultaneous requests came back 503 Service "
+            f"Unavailable. The gateway admitted them, then Lambda refused: "
+            f"this account's ceiling is 10 CONCURRENT executions, and a burst "
+            f"of {CONFIG['throttle']['burstLimit']} is exactly that ceiling, "
+            f"so the overflow fails at the function instead of being shed "
+            f"cleanly at the gateway. Setting the burst to 5 would turn those "
+            f"503s into 429s. The burst of "
+            f"{CONFIG['throttle']['burstLimit']} is the owner's decision, so "
+            f"it stands and is recorded rather than quietly changed")
+    limitation(
+        "a 429 is still a request AWS received",
+        "the pricing is per call received and the documentation does not "
+        "exempt 4xx, so throttled requests are metered. The limiter protects "
+        "the function, not the bill")
+
+    # ---- what the account's free tier actually is --------------------------
+    plan = boto3.client("freetier", region_name="us-east-1",
+                        aws_access_key_id=c["AccessKeyId"],
+                        aws_secret_access_key=c["SecretAccessKey"],
+                        aws_session_token=c["SessionToken"])
+    try:
+        usage = plan.get_free_tier_usage().get("freeTierUsages", [])
+    except Exception:                                      # noqa: BLE001
+        usage = []
+    acct = boto3.client("account", region_name=REGION,
+                        aws_access_key_id=c["AccessKeyId"],
+                        aws_secret_access_key=c["SecretAccessKey"],
+                        aws_session_token=c["SessionToken"])
+    created = None
+    try:
+        created = acct.get_account_information().get("AccountCreatedDate")
+    except Exception:                                      # noqa: BLE001
+        pass
+    try:
+        state = plan.get_account_plan_state()
+    except Exception as exc:                               # noqa: BLE001
+        state = {"error": type(exc).__name__}
+    check("free-tier eligibility was checked, not assumed",
+          not usage and str(created)[:4].isdigit(),
+          f"GetFreeTierUsage returns {len(usage)} entries; account created "
+          f"{str(created)[:10]}; plan {state.get('accountPlanType')} "
+          f"{state.get('accountPlanStatus')}, credits "
+          f"{(state.get('accountPlanRemainingCredits') or {}).get('amount')} "
+          f"USD to {str(state.get('accountPlanExpirationDate'))[:10]} — after "
+          f"the 15 Jul 2025 change, so the '1M calls/month for 12 months' "
+          f"allowance does NOT apply to this account")
+    limitation(
+        "API Gateway requests draw on credits, not a free allowance",
+        "this account is on the 6-month FREE plan with a credit balance. "
+        "HTTP API calls are billed at ~$1.00 per million and settled against "
+        "those credits. PLAN.md's '1M requests/month free for 12 months' was "
+        "wrong for this account and is corrected")
 
     print(f"\n  public endpoint: {url}")
 

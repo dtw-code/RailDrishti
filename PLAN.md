@@ -1497,7 +1497,7 @@ Each is independently testable. **A0 gates everything.**
 - **Cost:** 1M requests/month always free. **Never attach a VPC** — a NAT
   Gateway is ~$32/month.
 
-#### A3 · API Gateway — the public endpoint
+#### A3 ✅ · API Gateway — the public endpoint
 - **Depends on:** A2.
 - **Deliverable:** HTTP API (not REST — cheaper, simpler) with the four routes,
   CORS allowing the Amplify origin.
@@ -1505,7 +1505,128 @@ Each is independently testable. **A0 gates everything.**
   a browser fetch from the Amplify origin succeeds without a CORS error.
 - **Fail:** CORS blocked (the most common first-timer wall — fix at the API, not
   in the frontend), or routes returning 403 from a missing stage.
-- **Cost:** 1M requests/month free for 12 months.
+- **Cost:** ~~1M requests/month free for 12 months~~ — **wrong for this
+  account**, corrected at deployment. See the A3 result.
+
+#### A3 result — the endpoint is public (18 Dec 2026)
+
+`scripts/20_checkpoint_A3.py --deployed`: **43 checks, all passing, with four
+stated limitations.** The endpoint is
+
+    https://kh1qigfraj.execute-api.ap-southeast-2.amazonaws.com
+
+| deployed | |
+| --- | --- |
+| API | `gatetime-http`, id `kh1qigfraj`, protocol **HTTP** |
+| routes | exactly four explicit `GET` routes; an undeclared path 404s at the gateway with **no Lambda invoked** |
+| integration | `AWS_PROXY`, payload 2.0, 15 s, one integration shared by all four |
+| stage | `$default`, auto-deploy |
+| throttle | **5 req/s, burst 10**, live on the stage, set before the endpoint was reachable |
+| CORS | `http://localhost:5173`, `http://127.0.0.1:5173`; `GET, OPTIONS`; no credentials |
+| invoke | `apigateway.amazonaws.com`, `ArnLike` `…:kh1qigfraj/*/*` — this API alone |
+| access logging | **off, deferred to A6** |
+| cost | **$0.00** month to date; credits **$140.00** untouched |
+
+**All four routes answer over HTTPS** and `/search` returns the same `trains`
+array as the local handler, with the same contract version, cutoff and data
+version. End-to-end latency from India is **615 ms median** — almost all of it
+Mumbai-to-Sydney round trip, against the function's own 45 ms.
+
+##### The free tier this project assumed does not exist here
+
+This mattered enough to check rather than repeat. **The account was created on
+2026-12-17**, after the 15 July 2025 change, so it is on the **six-month FREE
+plan with a credit balance**, not the old twelve-month free tier.
+`GetFreeTierUsage` returns **zero entries**: there is no classic free-tier
+allowance being tracked at all. API Gateway requests are billed at roughly
+**$1.00 per million** and settled against the **$140.00** of remaining credits,
+which expire **2027-06-17**. Every "1M requests/month free for 12 months" line
+in this plan, including the one in A3's own definition and the reasoning in the
+A2 report, was wrong for this account.
+
+**Rejected requests are not free either.** AWS meters calls *received*, and the
+pricing documentation does not exempt 4xx. A throttled 429 is a request the
+gateway received. The limiter protects the function; it does not protect the
+bill.
+
+##### What a stranger can and cannot cause
+
+The endpoint is public and unauthenticated. **CORS is not authentication** — it
+is a browser rule, and `curl` or any script ignores it entirely. Verified in a
+real browser rather than by reading headers: from the allowlisted origin the
+fetch returned **200 with 12 trains**; from `http://127.0.0.1:5174`, one port
+away, Chrome refused it with *"No 'Access-Control-Allow-Origin' header is
+present on the requested resource"*. Exactly one layer sets that header.
+
+**No public request can reach anyone else's API.** `load_or_fetch` used to fall
+through to a live Open-Meteo pull whenever `weather_hourly.parquet` was absent
+— on the request path, with a 120 s timeout over four tries, behind a 15 s
+function timeout. Every such request would have burned the full timeout, billed
+for it, and sent traffic to Open-Meteo. `gatetime.weather.fetching_allowed()`
+now refuses when `GATETIME_OFFLINE` is set **or** when
+`AWS_LAMBDA_FUNCTION_NAME` is present, so a fetch is refused in Lambda even if
+nobody configured it; `GATETIME_ALLOW_FETCH=1` is the only way through, and only
+the data-building scripts set it. Proved by removing the network — every route
+answers 200 with `socket.socket` raising, and **not one socket is opened**.
+RailRadar has no client in the serving path at all, only a status block read
+from the environment, and the deployed function has no key, so `quota_remaining`
+reports null and nothing can spend it.
+
+##### A burst past ten becomes 503, not 429
+
+Forty genuinely simultaneous requests (connections opened first, all threads
+released on a barrier) returned **13 × 429, 15 × 200, 12 × 503**. The 503s are
+the finding: the gateway admitted those requests and **Lambda** refused them,
+because this account's ceiling is **10 concurrent executions** and a burst of 10
+is exactly that ceiling. Setting the burst to 5 would turn those 503s into clean
+429s shed at the gateway. The burst of 10 is the owner's decision, so it stands
+and is recorded. Nothing under load returned a wrong answer — every response was
+either correct or an explicit refusal.
+
+An earlier run of this same test reported **zero** 429s and looked like a
+working limiter doing nothing. It was the test: from here each request spends
+~600 ms on DNS and TLS, so fifteen "simultaneous" requests trickled in over more
+than a second and never exceeded 5/s.
+
+##### The deploy role, narrowed rather than merely verified
+
+`apigateway:*` on `*` is gone. In its place: `apigateway:POST` on `/apis`
+**conditioned on `aws:RequestTag/Project = GateTime`**, `GET` on `/apis` and
+`/apis/*`, `POST`/`PATCH`/`DELETE` on `/apis/*` only, and a deny on every
+apigateway action outside that allowlist. Verified by simulation: creating an
+API **untagged or wrongly tagged is denied**, and `/domainnames`, `/vpclinks`,
+`/apikeys`, `/usageplans`, `/restapis` and `/clientcertificates` are all
+**explicitDeny**. `apigateway:Request/ApiName` would have been the tighter
+control but AWS defines it for `CreateRestApi` only, not for HTTP APIs.
+
+Three mistakes along the way, all caught before they mattered:
+
+1. The first deny used `NotAction` with `NotResource`, which denies *every other
+   service on every other resource* — it would have revoked Lambda and S3 from
+   the role. Caught by reading the rendered document before applying it.
+2. The first allow let `POST` on both `/apis` and `/apis/*`, so the tag
+   condition was decorative: an untagged API could still be created.
+3. `SimulatePrincipalPolicy` said creation was allowed; the real `CreateApi`
+   failed. **Tagging at creation authorises against a separate resource**,
+   `/tags/<url-encoded API ARN>`, which the simulator never surfaces. Now
+   allowed, scoped to API ARNs only and still under the tag condition.
+
+Creating the stage then needed `apigateway:TagResource`, a distinct action from
+the HTTP verbs. Rather than widen the role for a convenience, the stage is
+created **untagged** — the API itself carries `Project=GateTime`, which is what
+cost allocation and discovery use.
+
+**Emergency shutdown:** `aws/EMERGENCY.md` and `scripts/a3_kill_endpoint.py`.
+It deletes the `$default` stage first, because that is the only step that stops
+requests reaching anything: the URL then 404s at the gateway with no Lambda
+invoked. Removing the invoke permission alone would leave every request
+answered **500** — unreachable function, still a received, billable request.
+
+**Deferred:** access logging to A6 (per-request CloudWatch ingest on a public
+endpoint), the cache counter to A4, frontend percent-encoding to A5. The browser
+check incidentally settles A5's mechanics: `URLSearchParams` encodes `+` as
+`%2B` correctly, and the deployed API echoed `2026-12-20T09:00:00+05:30` back
+unchanged.
 
 #### A4 · DynamoDB — cache and monitored journeys
 - **Depends on:** A0.

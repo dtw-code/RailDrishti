@@ -65,6 +65,23 @@ clear error saying why.
 Nothing here is torn down automatically. Month-to-date cost at the time of
 writing: **$0.00**, gross and net, with 1 function and 73.4 MB in the bucket.
 
+### Added at A3 (18 Dec 2026) — PUBLIC
+
+| resource | region | teardown |
+| --- | --- | --- |
+| HTTP API `gatetime-http` (`kh1qigfraj`) — **public, unauthenticated** | ap-southeast-2 | `aws apigatewayv2 delete-api --api-id kh1qigfraj --region ap-southeast-2 --profile gatetime` |
+| Lambda resource policy `gatetime-http-invoke` | ap-southeast-2 | `aws lambda remove-permission --function-name gatetime-api --statement-id gatetime-http-invoke --region ap-southeast-2 --profile gatetime` |
+| `GateTimeDeployPolicy` versions v2–v6 | global | `aws iam delete-policy-version --policy-arn arn:aws:iam::801356803040:policy/GateTimeDeployPolicy --version-id <v> --profile gatetime` (v1 was deleted to stay under the five-version limit; the default version cannot be deleted) |
+
+**To stop the endpoint without deleting it**, see `aws/EMERGENCY.md`:
+
+```powershell
+py -3.11 scripts\a3_kill_endpoint.py
+```
+
+Deleting the API takes its routes, integration and stage with it. The function,
+bucket and artefacts are untouched, so `scripts/21_deploy_a3.py` rebuilds it.
+
 ## Identity
 
 Deployment and teardown run through `GateTimeDeployRole`, not the sign-in role.

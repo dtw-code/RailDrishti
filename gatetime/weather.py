@@ -9,6 +9,7 @@ this project. See PLAN.md section 2.
 from __future__ import annotations
 
 import datetime as dt
+import os as _os
 import time
 
 import pandas as pd
@@ -107,12 +108,51 @@ def add_fog_flags(wx: pd.DataFrame) -> pd.DataFrame:
     return wx
 
 
+class FetchRefused(RuntimeError):
+    """Raised instead of reaching the network when fetching is not allowed."""
+
+
+def fetching_allowed() -> bool:
+    """Whether this process may make an outbound request for weather.
+
+    A3 puts the API behind a public, unauthenticated URL, so the question stops
+    being "is a fetch convenient" and becomes "can a stranger cause one". The
+    answer has to be no by default anywhere that serves requests:
+
+      * GATETIME_OFFLINE set   -> never fetch, wherever we are running.
+      * running inside Lambda  -> never fetch, even if nobody set the variable,
+                                  because the request path is public there.
+      * GATETIME_ALLOW_FETCH   -> the deliberate opt-in the data-building
+                                  scripts use, and nothing else.
+
+    The old behaviour was worse than it looked: a missing parquet sent the
+    REQUEST PATH into fetch_hourly, whose timeout is 120 s across 4 tries,
+    behind a 15 s function timeout. Every request would have burned the full
+    timeout and billed for it, and Open-Meteo would have seen the traffic.
+    """
+    if _os.environ.get("GATETIME_ALLOW_FETCH"):
+        return True
+    if _os.environ.get("GATETIME_OFFLINE"):
+        return False
+    return not _os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+
+
 def load_or_fetch(path=None, **kwargs) -> pd.DataFrame:
-    """Cached fetch. The whole weather history is a few call-units, but there is
-    no reason to re-pull it on every run."""
+    """Read the cached weather, fetching only where that is allowed.
+
+    When a fetch is refused this raises, and `api.main` already treats a dead
+    source as degraded context rather than a failed prediction (requirement 7):
+    the warning block loses its fog entry and every probability is unchanged.
+    """
     path = path or (config.DATA / "weather_hourly.parquet")
     if path.exists():
         return pd.read_parquet(path)
+    if not fetching_allowed():
+        raise FetchRefused(
+            f"{path.name} is absent and outbound fetching is disabled here. "
+            f"Set GATETIME_ALLOW_FETCH=1 in a data-building script if a real "
+            f"pull is intended; the serving path must never reach the network."
+        )
     wx = add_fog_flags(fetch_hourly(**kwargs))
     wx.to_parquet(path, index=False)
     return wx

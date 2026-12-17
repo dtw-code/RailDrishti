@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -104,9 +105,13 @@ def main(argv: list[str]) -> int:
                         AutoDeploy=True, DefaultRouteSettings=settings)
         print("updated stage")
     else:
+        # No Tags here on purpose. Tagging a stage needs apigateway:TagResource,
+        # a separate action from the HTTP verbs, and a stage tag is a
+        # convenience rather than a necessity: the API itself carries
+        # Project=GateTime, which is what cost allocation and discovery use.
+        # Narrowing the role matters more than tagging a child resource.
         gw.create_stage(ApiId=api_id, StageName=CONFIG["stage"]["name"],
-                        AutoDeploy=True, DefaultRouteSettings=settings,
-                        Tags={"Project": "GateTime"})
+                        AutoDeploy=True, DefaultRouteSettings=settings)
         print(f"created stage {CONFIG['stage']['name']}")
 
     # ---- 5. let this API, and only this API, invoke the function -----------
@@ -125,11 +130,20 @@ def main(argv: list[str]) -> int:
     # Access-Control-Allow-Origin and every browser would reject the pair.
     cfg = lam.get_function_configuration(FunctionName=FUNCTION)
     env = dict(cfg.get("Environment", {}).get("Variables", {}))
-    if env.get("GATETIME_ALLOWED_ORIGINS") != "":
-        env["GATETIME_ALLOWED_ORIGINS"] = ""
+    wanted = {k: v for k, v in CONFIG["environment"].items()
+              if not k.startswith("_")}
+    if {k: env.get(k) for k in wanted} != wanted:
+        env.update(wanted)
         lam.update_function_configuration(
             FunctionName=FUNCTION, Environment={"Variables": env})
-        print("set GATETIME_ALLOWED_ORIGINS='' so only the gateway sets CORS")
+        for k, v in wanted.items():
+            print(f"set {k}={v!r}")
+        # Wait: the stage must not go live against a function still settling.
+        for _ in range(60):
+            c2 = lam.get_function_configuration(FunctionName=FUNCTION)
+            if c2["LastUpdateStatus"] == "Successful":
+                break
+            time.sleep(2)
 
     print(f"\nendpoint: {gw.get_api(ApiId=api_id)['ApiEndpoint']}")
     return 0
