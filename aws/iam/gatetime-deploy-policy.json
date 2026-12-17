@@ -16,7 +16,10 @@
         "lambda:RemovePermission",
         "lambda:PutFunctionConcurrency",
         "lambda:TagResource",
-        "lambda:ListTags"
+        "lambda:ListTags",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetFunctionConcurrency",
+        "lambda:GetPolicy"
       ],
       "Resource": "*"
     },
@@ -85,7 +88,9 @@
         "logs:DescribeLogGroups",
         "logs:DescribeLogStreams",
         "logs:GetLogEvents",
-        "logs:DeleteLogGroup"
+        "logs:DeleteLogGroup",
+        "logs:TagResource",
+        "logs:ListTagsForResource"
       ],
       "Resource": "*"
     },

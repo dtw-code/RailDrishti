@@ -47,6 +47,24 @@ objects: objects removed, bucket removed, absent from `list-buckets`
 afterwards. The order matters — `delete-bucket` fails on a bucket that still
 holds objects.
 
+### Added at A2 (18 Dec 2026)
+
+| resource | region | teardown |
+| --- | --- | --- |
+| Lambda function `gatetime-api` | ap-southeast-2 | `aws lambda delete-function --function-name gatetime-api --region ap-southeast-2 --profile gatetime` |
+| Log group `/aws/lambda/gatetime-api` (7-day retention) | ap-southeast-2 | `aws logs delete-log-group --log-group-name /aws/lambda/gatetime-api --region ap-southeast-2 --profile gatetime` |
+| `deploy/gatetime-api.zip` (61.5 MB) | ap-southeast-2 | `aws s3 rm s3://gatetime-artefacts-801356803040/deploy/gatetime-api.zip --profile gatetime` |
+| `dist/timetable.parquet`, `dist/replay.parquet` | ap-southeast-2 | `aws s3 rm s3://gatetime-artefacts-801356803040/dist/timetable.parquet --profile gatetime` and the same for `replay.parquet` |
+| Role `GateTimeLambdaExecutionRole` + inline `GateTimeLambdaArtefactRead` | global | `aws iam delete-role-policy --role-name GateTimeLambdaExecutionRole --policy-name GateTimeLambdaArtefactRead --profile gatetime` then `aws iam delete-role --role-name GateTimeLambdaExecutionRole --profile gatetime` |
+| `GateTimeDeployPolicy` versions v2, v3 | global | `aws iam delete-policy-version --policy-arn arn:aws:iam::801356803040:policy/GateTimeDeployPolicy --version-id v3 --profile gatetime` (a default version cannot be deleted; set another default first) |
+
+Delete the function **before** the execution role: a role still attached to a
+live function is deletable, which leaves the function unable to start and no
+clear error saying why.
+
+Nothing here is torn down automatically. Month-to-date cost at the time of
+writing: **$0.00**, gross and net, with 1 function and 73.4 MB in the bucket.
+
 ## Identity
 
 Deployment and teardown run through `GateTimeDeployRole`, not the sign-in role.

@@ -35,6 +35,10 @@ SERVING = {
 # Written by A1, kept in the bucket for reproducibility, never read to serve.
 ARCHIVE_ONLY = ["data/corridor_stops.parquet"]
 
+# The A2 deployment package. Declared here so the A1 checkpoint can tell a
+# known object from a stray upload.
+DEPLOY = ["deploy/gatetime-api.zip"]
+
 
 def local_dir() -> Path:
     """Where artefacts live for this process."""

@@ -404,7 +404,8 @@ def s3_checks(live1, pairs, slacks, known) -> None:
     # this asserts A1's four are intact and that anything else present is a
     # DECLARED serving artefact rather than a stray upload.
     from api import artefacts as _art
-    allowed = set(OBJECTS) | set(_art.SERVING) | set(_art.ARCHIVE_ONLY)
+    allowed = (set(OBJECTS) | set(_art.SERVING) | set(_art.ARCHIVE_ONLY)
+               | set(_art.DEPLOY))
     stray = sorted(set(listed) - allowed)
     check("A1's four objects are all present",
           set(OBJECTS) <= set(listed), ", ".join(sorted(listed)))

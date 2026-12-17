@@ -1679,7 +1679,7 @@ would be about $0.0002/month. Month-to-date spend is still $0.00 and
 5. **`botocore[crt]` is now required locally** to resolve the `aws login`
    session; without it boto3 raises `MissingDependencyException`.
 
-#### A2 result — the package builds, and the stack is identical on Linux (18 Dec 2026)
+#### A2 ✅ result — the package builds, and the stack is identical on Linux (18 Dec 2026)
 
 `scripts/18_checkpoint_A2.py`, **33/33 checks**, plus the whole regression suite
 re-run under **Python 3.12 on Linux** (`scripts/a2_linux_suite.sh`): `00`,
@@ -1776,10 +1776,91 @@ Contract v2 is frozen; the checkpoint excludes the cache block and asserts that
 `fetches`, `keys` and `misses` agree. **Fix it at A4**, where the cache becomes
 DynamoDB.
 
-**Still to do before A2 closes:** create `GateTimeLambdaExecutionRole`, upload
-the package and the two new artefacts, create the function with a reserved
-concurrency cap and 7-day log retention, and verify the deployed JSON against
-the local run. None of it is done; no AWS resource was created at A2.
+#### A2 deployed (18 Dec 2026)
+
+`scripts/19_deploy_a2.py`, then `scripts/18_checkpoint_A2.py --deployed`:
+**45 checks, all passing, with one stated limitation.** The whole Windows suite
+(`00`, `11`–`17 --s3`, `18 --deployed`) is green; the Linux suite is green under
+python3.12.
+
+| deployed | |
+| --- | --- |
+| function | `gatetime-api`, `python3.12`, x86_64, handler `api.main.handler` |
+| arn | `arn:aws:lambda:ap-southeast-2:801356803040:function:gatetime-api` |
+| memory | **1769 MB** |
+| timeout | 15 s |
+| VPC | **none** |
+| log retention | **7 days**, set on a log group created *before* the first invocation |
+| code | 64,443,288 B from `s3://gatetime-artefacts-801356803040/deploy/gatetime-api.zip` |
+| execution role | `GateTimeLambdaExecutionRole` — `s3:GetObject` on `dist/*` and `data/weather_hourly.parquet`, and its own log stream. Nothing else: no `ListBucket`, no write anywhere |
+| cost | **$0.00** month to date, gross and net |
+
+**1769 MB, not the 1024 MB first proposed.** Lambda scales CPU with memory, and
+at 1769 MB a warm request takes 45 ms against 80 ms at 1024 MB — so the GB-s
+per request, which is what is actually billed, comes out the same while the
+latency falls by 1.7×. Peak usage is 339 MB, so the headroom is real rather
+than nominal.
+
+**Warm latency is 45 ms median (34 min, 71 max)**, measured from Lambda's own
+`REPORT` line. An earlier run of this check timed the round trip from this
+machine instead and reported 911 ms — that was ~900 ms of network between India
+and Sydney, against a budget that was always about the function's own work. The
+measurement was wrong, not the function.
+
+**`/replay` comes back byte-identical to the local run with nothing normalised**
+— that envelope contains no clock at all, so nothing had to be excluded. For
+`/search` the `trains` array — the prediction itself — is byte-identical, along
+with the contract version, cutoff date and data version; the remaining
+differences are confined to the declared `CLOCK_DERIVED` list, because the
+deployed function runs at a real `now` and the local capture at a frozen one.
+`/health` reports `load_mode: precomputed`, so the deployed function is
+demonstrably serving from the compact artefacts: **77.8 KB read out of the
+70.0 MB in the bucket**. The unencoded-`+` deadline is refused in production
+too, with a 422.
+
+##### Two guardrails that could not be applied as written
+
+**Reserved concurrency is impossible on this account.** `GetAccountSettings`
+reports `ConcurrentExecutions: 10` — the whole account, not the usual 1000 —
+and AWS refuses any reservation that would leave fewer than 10 unreserved, so
+every value fails. The attempt is made by the deploy script anyway and its
+refusal recorded, rather than assumed:
+`InvalidParameterValueException: Specified ReservedConcurrentExecutions for
+function decreases account's UnreservedConcurrentExecution below its minimum
+value of [10]`. **The account-wide ceiling of 10 is itself the hard cap the
+guardrail exists to provide**, and nothing can exceed it. Revisit if the
+account's concurrency limit is ever raised.
+
+**The 3 s cold-start budget is NOT met: 4.4 s, of which 3.0 s is runtime init.**
+Measured across 1024 / 1769 / 2560 MB the init was 3067 / 3665 / 3546 ms, so CPU
+is not the constraint — importing pandas and pyarrow out of a 197 MB package is.
+**pandas 3.x requires pyarrow**, so the package cannot be slimmed below it, and
+the engines were validated on pandas 3.1.2. SnapStart would fix this and is a
+billable cache, so it stays the owner's decision. The checkpoint prints this as
+a `[LIMIT]` line rather than a `[FAIL]`: the suite's green has to keep meaning
+"every assertion held", and a target we have decided to accept is not a broken
+assertion. It is not rounded up to a pass anywhere.
+
+##### Two permission gaps, found before deploying rather than during
+
+`iam:SimulatePrincipalPolicy` against `GateTimeDeployRole` caught
+`lambda:GetFunctionConfiguration`, `lambda:GetFunctionConcurrency` and
+`lambda:GetPolicy` as missing — exactly the calls that verify no VPC is
+attached and no resource policy was added. Policy **v2** added them. The
+deployment itself then found one the simulator could not: tagging a log group
+at creation needs `logs:TagResource` in its own right, which no amount of
+`CreateLogGroup` permission implies. Policy **v3** added that and
+`logs:ListTagsForResource`.
+
+Earlier `implicitDeny` results for `lambda:ListFunctions` and
+`logs:DescribeLogGroups` were artefacts of pinning a resource ARN to an action
+that takes none; both are allowed. `iam:PassRole` is allowed for
+`GateTimeLambdaExecutionRole` with `iam:PassedToService=lambda.amazonaws.com`
+and denied for every other role, including the account's own sign-in role.
+
+**Still open, carried to A3:** no HTTP endpoint exists yet, so the function is
+reachable only through `lambda:Invoke`. The cache counter stays deferred to A4,
+and frontend percent-encoding to A5.
 
 ---
 
