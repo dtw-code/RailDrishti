@@ -1024,7 +1024,7 @@ the previous checkpoint is green.** Phases T1 and T2 replace the model work in
 | --- | --- |
 | **T2.1 ✅** | Per-route cutoff station selection. **Done: 88.4% get an observation, up from 47%.** But see the split below — only **52.5%** are true en-route |
 | **T2.2** | Empirical remaining-delay distribution given current delay. *Pass:* see the revised criteria below — **deadline risk accuracy is primary, MAE is secondary** |
-| **T2.3** | Tier handover with an explanation string. *Pass:* a changed verdict always carries a reason naming the cause |
+| **T2.3 ✅** | Tier handover: information-driven, explained, stale-safe. **Done, 24/24** — also corrected the impossibility claim and a 21-run completion-boundary leak |
 | **T2.4** | Fog and congestion as **context warnings only** — no numerical adjustment. *Pass:* removing a warning never changes a probability |
 
 #### T2.1 result — and the distinction it forced (17 Dec 2026)
