@@ -57,6 +57,14 @@ def history_features(runs: pd.DataFrame) -> pd.DataFrame:
         prior.groupby([df["train_number"], df["dest_code"]])
         .expanding(min_periods=1).count().reset_index(level=[0, 1], drop=True)
     )
+    # Per-train empirical exceedance rates -- the honest probability baseline.
+    # These answer "how often has THIS train been more than N minutes late",
+    # which is exactly what an advance risk estimate must beat.
+    for thr in (30, 60, 120):
+        df[f"hist_late_rate_{thr}"] = (
+            (prior > thr).groupby([df["train_number"], df["dest_code"]])
+            .expanding(min_periods=3).mean().reset_index(level=[0, 1], drop=True)
+        )
     cols = [c for c in df.columns if c.startswith("hist_")]
     return df[KEY + cols]
 
@@ -132,13 +140,11 @@ def segment_history_features(seg: pd.DataFrame, runs: pd.DataFrame) -> pd.DataFr
 # D. Corridor congestion — the "nearby train delays" proposal
 # --------------------------------------------------------------------------
 
-def congestion_features(stops: pd.DataFrame, runs: pd.DataFrame,
-                        lookback: str = "6h") -> pd.DataFrame:
-    """How badly OTHER trains were running on this corridor, as of departure.
+def _corridor_board(stops: pd.DataFrame, lookback: str = "6h") -> pd.DataFrame:
+    """Rebuild the live station board as it would have read at every moment.
 
-    Reconstructed from history exactly as a live station board would report it:
-    only trains that had already ARRIVED somewhere by the cutoff count. This is
-    a travel-day (live) feature — days ahead, you cannot know it.
+    Only trains that had already ARRIVED count, so reading this frame at time T
+    gives exactly what RailRadar's /stations/{code}/live would have shown at T.
     """
     s = stops[stops["station_code"].isin(config.DELHI_APPROACH)].copy()
     s = s.dropna(subset=["actual_arrival", "arrival_delay_min"])
@@ -152,20 +158,133 @@ def congestion_features(stops: pd.DataFrame, runs: pd.DataFrame,
         "cong_pct_over_30": s["arrival_delay_min"].gt(30).rolling(lookback).mean(),
         "cong_trains_seen": roll.count(),
     })
-    board = board[~board.index.duplicated(keep="last")].sort_index().reset_index(
-        names="board_time"
+    out = (
+        board[~board.index.duplicated(keep="last")]
+        .sort_index()
+        .reset_index(names="board_time")
     )
+    # merge_asof demands identical datetime resolution on both keys.
+    out["board_time"] = out["board_time"].dt.as_unit("us")
+    return out
+
+
+def congestion_features(stops: pd.DataFrame, runs: pd.DataFrame,
+                        horizon: str = "0h", lookback: str = "6h",
+                        board: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Corridor congestion as observable `horizon` BEFORE scheduled departure.
+
+    `horizon` is the prediction cutoff. horizon="0h" means "at the moment of
+    departure" and is a LIVE feature only — it is not knowable when someone
+    plans a trip three days out. horizon="72h" is what an advance planner could
+    actually see. Evaluating these separately is the whole point.
+    """
+    board = _corridor_board(stops, lookback) if board is None else board
+    off = pd.Timedelta(horizon)
 
     left = runs[KEY].copy()
-    left["cutoff"] = pd.to_datetime(runs["sched_departure"])
+    left["cutoff"] = (
+        pd.to_datetime(runs["sched_departure"]).dt.as_unit("us") - off
+    )
     left = left.dropna(subset=["cutoff"]).sort_values("cutoff")
 
     merged = pd.merge_asof(
         left, board, left_on="cutoff", right_on="board_time",
-        direction="backward", tolerance=pd.Timedelta("6h"),
+        direction="backward", tolerance=pd.Timedelta("12h"),
     )
     cols = [c for c in merged.columns if c.startswith("cong_")]
     return merged[KEY + cols]
+
+
+def in_journey_features(stops: pd.DataFrame, runs: pd.DataFrame,
+                        at: str = "CNB",
+                        board: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The train's OWN delay partway along, plus congestion at that moment.
+
+    The strongest signal in the literature, and available only once the train is
+    running. Cutoff is its actual arrival at `at`.
+    """
+    board = _corridor_board(stops) if board is None else board
+    s = stops[stops["station_code"] == at].copy()
+    s = s.dropna(subset=["actual_arrival"])
+    s = s.groupby(KEY, as_index=False).first()[
+        KEY + ["actual_arrival", "arrival_delay_min"]
+    ]
+    s = s.rename(columns={"arrival_delay_min": "live_delay_so_far"})
+
+    left = runs[KEY].merge(s, on=KEY, how="inner")
+    left["cutoff"] = pd.to_datetime(left["actual_arrival"]).dt.as_unit("us")
+    left = left.sort_values("cutoff")
+
+    merged = pd.merge_asof(
+        left, board, left_on="cutoff", right_on="board_time",
+        direction="backward", tolerance=pd.Timedelta("12h"),
+    )
+    merged = merged.rename(columns={
+        c: c.replace("cong_", "live_cong_") for c in merged.columns
+        if c.startswith("cong_")
+    })
+    cols = [c for c in merged.columns if c.startswith("live_")]
+    return merged[KEY + cols]
+
+
+# --------------------------------------------------------------------------
+# D2. Corridor-wide historical reliability — legitimate for ADVANCE planning
+# --------------------------------------------------------------------------
+
+def corridor_history_features(runs: pd.DataFrame, horizon_days: int = 3,
+                              window: int = 30) -> pd.DataFrame:
+    """How the corridor as a whole has been running lately, and seasonally.
+
+    Unlike congestion, this is aggregated across many trains and lagged by
+    `horizon_days`, so a planner three days out genuinely has it. Two flavours:
+
+    * recent: corridor median/p90 over `window` days ending `horizon_days` ago
+    * seasonal: expanding median for this (month, departure-hour band), from
+      strictly earlier runs only
+    """
+    df = runs[KEY].copy()
+    dates = pd.to_datetime(runs["start_date"])
+    df["start_date_dt"] = dates.values
+    dep = pd.to_datetime(runs["sched_departure"])
+    df["month"] = dep.dt.month.values
+    df["hour_band"] = pd.cut(
+        dep.dt.hour, [-1, 5, 11, 15, 19, 23],
+        labels=["night", "morning", "midday", "evening", "late"],
+    ).values
+    y = runs["target_delay_min"].reset_index(drop=True)
+    df = df.reset_index(drop=True)
+
+    # --- recent corridor state, lagged by the prediction horizon ---
+    daily = pd.DataFrame({"d": dates.values, "y": y}).groupby("d")["y"]
+    agg = pd.DataFrame({
+        "median": daily.median(),
+        "p90": daily.quantile(0.9),
+        "late_rate": daily.apply(lambda s: (s > 60).mean()),
+    })
+    agg = agg.reindex(pd.date_range(agg.index.min(), agg.index.max(), freq="D"))
+    rolled = pd.DataFrame({
+        "corr_recent_median": agg["median"].rolling(window, min_periods=5).median(),
+        "corr_recent_p90": agg["p90"].rolling(window, min_periods=5).median(),
+        "corr_recent_late_rate": agg["late_rate"].rolling(window, min_periods=5).mean(),
+    }).shift(horizon_days)
+    for c in rolled.columns:
+        df[c] = df["start_date_dt"].map(rolled[c])
+
+    # --- seasonal prior, strictly earlier runs only ---
+    o = df.sort_values("start_date_dt").index
+    tmp = pd.DataFrame({"y": y, "m": df["month"], "b": df["hour_band"]}).loc[o]
+    prior = tmp.groupby(["m", "b"], observed=True)["y"].shift(1)
+    df.loc[o, "corr_season_median"] = (
+        prior.groupby([tmp["m"], tmp["b"]], observed=True)
+        .expanding(min_periods=10).median().reset_index(level=[0, 1], drop=True)
+    )
+    df.loc[o, "corr_season_late_rate"] = (
+        (prior > 60).groupby([tmp["m"], tmp["b"]], observed=True)
+        .expanding(min_periods=10).mean().reset_index(level=[0, 1], drop=True)
+    )
+
+    cols = [c for c in df.columns if c.startswith("corr_")]
+    return df[KEY + cols]
 
 
 # --------------------------------------------------------------------------

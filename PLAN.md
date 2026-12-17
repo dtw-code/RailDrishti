@@ -804,6 +804,109 @@ use 60 min and above.
 
 ---
 
+## 9c. Advance planning vs live prediction (17 Dec 2026)
+
+**Correction to §9b.** The congestion result there used a cutoff of *scheduled
+departure* — a 0-hour horizon. That is a LIVE result and must not be read as an
+advance-planning gain. Re-measured properly below.
+Scripts `08_horizons.py`, `09_advance_probability.py`.
+
+### Congestion by prediction horizon
+
+MAE on December 2026, against a history+season baseline of 70.31 min, 6 seeds:
+
+| cutoff | MAE | Δ | wins | coverage |
+| --- | --- | --- | --- | --- |
+| 72 h before departure | 62.59 | **−7.72** | 6/6 | 99% |
+| 24 h before | 61.70 | −8.61 | 6/6 | 100% |
+| 6 h before | **59.00** | **−11.31** | 6/6 | 100% |
+| 1 h before | 59.75 | −10.56 | 6/6 | 100% |
+| 0 h (at departure) | 60.38 | −9.92 | 6/6 | 100% |
+| **in-journey (at Kanpur)** | **50.15** | **−20.16** | 6/6 | 46% |
+
+Congestion **does survive to 72 h**, which surprised me. But note the gradient
+is shallow — only 3.6 min between 72 h and 6 h. If this were event-level
+disruption you would expect steep decay. The shallow slope says the signal is
+mostly **slow-moving corridor regime level**, not fast-moving incidents. That is
+legitimate for advance planning, but describe it as "the corridor has been
+running badly this fortnight", never as "there is a disruption right now".
+
+In-journey is the clear winner (−20 min) and covers only 46% of runs, because
+it needs the train to have reached Kanpur.
+
+### Corridor-wide historical reliability — REJECT
+
+| | MAE | Δ | wins |
+| --- | --- | --- | --- |
+| history + season | 70.31 | — | — |
+| **+ corridor history** | **108.88** | **+38.57** | **0/6** |
+| + corridor history + weather | 67.63 | −2.67 | 5/6 |
+
+Catastrophic on its own. Trees cannot extrapolate: December 2026's lagged
+corridor median sits outside the training range, so every run lands in a leaf
+learned from December 2025 (median delay 92 min) and the model over-predicts
+massively. **Does not earn held-out performance. Dropped**, per the instruction
+to retain only if it improves.
+
+### The two models, kept separate
+
+| model | features | MAE | vs baseline |
+| --- | --- | --- | --- |
+| **ADVANCE** (≥72 h) | 29 | 63.86 | −6.45 |
+| **LIVE** (in-journey) | 34 | **52.32** | −17.99 |
+
+### ⚠ The advance probability model does NOT beat the empirical baseline
+
+Fit < 1 Oct 2026 · calibrate Oct–Nov · test December 2026. E1 is a true
+leak-free per-train exceedance rate (§9b's earlier E1 was mis-specified — it
+used the on-time share, i.e. P(>15 min), as a stand-in for P(>60 min)).
+
+| estimator | >30 min | | >60 min | | >120 min | |
+| --- | --- | --- | --- | --- | --- | --- |
+| | AUC | Brier | AUC | Brier | AUC | Brier |
+| E0 constant rate | — | 0.260 | — | 0.247 | — | 0.189 |
+| **E1 per-train empirical** | **0.830** | **0.168** | 0.793 | **0.181** | **0.816** | **0.144** |
+| E2 seasonal corridor | 0.607 | 0.238 | 0.599 | 0.251 | 0.586 | 0.273 |
+| E3 blend E1+E2 | 0.817 | 0.188 | 0.785 | 0.196 | 0.801 | 0.176 |
+| M-advance **raw** | 0.822 | 0.320 | 0.802 | 0.331 | 0.811 | 0.193 |
+| M-advance **calibrated** | 0.816 | 0.187 | **0.799** | 0.187 | 0.802 | 0.150 |
+
+**E1 wins on Brier at all three thresholds, and on AUC at two of three.** The
+calibrated model reaches parity, not superiority.
+
+Two further findings:
+
+- **The raw model is wildly over-confident** — mean predicted risk 0.78 against
+  an actual 0.40. Isotonic calibration roughly halves Brier (0.331 → 0.187) and
+  is **mandatory**, not optional. Calibration before vs after, at the 60-min
+  threshold: the top bucket went from predicting 0.972 against an actual 0.808,
+  to 0.886 against 0.838.
+- **Why it over-predicts:** the fit period contains exactly one fog winter
+  (Dec 2025 – Feb 2026, median delay 92 min). Any model that keys on "it is
+  December" imports *that* winter's severity. December 2026 is far milder
+  (median 38 min), so the model transfers a severity that isn't there. The
+  per-train empirical rate is anchored to the train's own long-run behaviour and
+  does not make this mistake.
+
+**Caveat in the model's favour:** it surrendered ~1,000 training runs to the
+calibration window, while E1 legitimately uses all prior history. The honest
+verdict is parity, not defeat — but parity with a one-line baseline is not a
+reason to ship a model.
+
+### What this means for the build
+
+| horizon | use | why |
+| --- | --- | --- |
+| **≥72 h (advance)** | **Per-train empirical exceedance rate**, shown as "missed a 60-min buffer on 12 of its last 40 runs" | Better Brier, better calibrated, far more robust, and directly explainable |
+| **≤6 h (near-departure)** | Add corridor congestion | −11 min MAE, 6/6 seeds |
+| **In-journey (live)** | **The model earns its place**: MAE 52.3 vs 70.3, AUC 0.855, Brier 0.151 | Own delay so far is the strongest signal, as the literature says |
+
+This is a better product story than "we built a model", and it is honest: the
+advance tier is empirical and transparent, the live tier is learned. Do not
+quote §9b's −10.6 MAE as an advance-planning result.
+
+---
+
 ## 10. What makes this win, in one paragraph
 
 Judging is Idea & impact · Built on AWS · Design & usability · Execution ·
