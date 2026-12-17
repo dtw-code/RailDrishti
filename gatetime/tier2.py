@@ -394,8 +394,9 @@ def assess_journey(
     train_number: str = "",
     dest_code: str = "",
     arrived: bool = False,
-    warnings: list[str] | None = None,
+    warnings: list | None = None,
     previous: dict | None = None,
+    max_age_min: int = MAX_OBSERVATION_AGE_MIN,
 ) -> dict:
     """One assessment for one train, choosing its tier from the INFORMATION.
 
@@ -445,17 +446,19 @@ def assess_journey(
         "kind": observation.kind,
         "age_min": (round(observation.age_minutes(now), 1)
                     if now is not None else None),
-        "stale": bool(observation.is_stale(now)) if now is not None else False,
+        "stale": (bool(observation.is_stale(now, max_age_min))
+                  if now is not None else False),
+        "max_age_min": max_age_min,
     }
 
-    if now is not None and observation.is_stale(now):
+    if now is not None and observation.is_stale(now, max_age_min):
         # Do NOT quietly fall back: say the reading went stale and keep the
         # historical floor, flagged.
         result["observation"] = obs_meta
         result["change_reason"] = (
             f"last reading from {observation.station_code} is "
             f"{obs_meta['age_min']:.0f} min old (limit "
-            f"{MAX_OBSERVATION_AGE_MIN}); showing historical risk instead")
+            f"{max_age_min}); showing historical risk instead")
         result["warnings"] = warnings + ["live tracking is stale"]
         return _guard_regression(result, previous)
 

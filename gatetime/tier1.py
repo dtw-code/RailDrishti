@@ -78,16 +78,35 @@ class Distribution:
 class DistributionStore:
     """Per-(train, destination) empirical distributions, built once from history.
 
-    `as_of` fixes the knowledge cutoff: only runs that started strictly before
-    it are used, which is what makes an advance prediction honest.
+    `as_of` fixes the knowledge cutoff. A run counts as known only once it has
+    ACTUALLY ARRIVED: filtering on start date would admit an overnight journey
+    that departed before the boundary and was still running at it, whose
+    outcome therefore did not exist yet. Same defect as the one T2.3 found in
+    Tier 2; fixed here identically.
     """
 
     def __init__(self, runs: pd.DataFrame, as_of: date | None = None,
                  lookback_days: int | None = 540):
         df = runs.copy()
         df["start_date"] = pd.to_datetime(df["start_date"])
+        df["completed_at"] = (
+            pd.to_datetime(df["sched_arrival"])
+            + pd.to_timedelta(df["target_delay_min"], unit="m")
+        )
+        self.excluded_in_flight = 0
         if as_of is not None:
-            df = df[df["start_date"] < pd.Timestamp(as_of)]
+            boundary = pd.Timestamp(as_of)
+            cat = df["completed_at"]
+            if boundary.tzinfo is None and cat.dt.tz is not None:
+                boundary = boundary.tz_localize(cat.dt.tz)
+            started_before = df["start_date"] < pd.Timestamp(as_of)
+            # A run with no recorded arrival cannot be shown to have completed;
+            # keep it only if it also started before the boundary, since its
+            # delay is unknown and it contributes nothing to a distribution.
+            finished_before = cat < boundary
+            self.excluded_in_flight = int(
+                (started_before & cat.notna() & ~finished_before).sum())
+            df = df[finished_before | (started_before & cat.isna())]
         if lookback_days:
             cut = df["start_date"].max() - pd.Timedelta(days=lookback_days)
             df = df[df["start_date"] >= cut]

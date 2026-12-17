@@ -1025,7 +1025,7 @@ the previous checkpoint is green.** Phases T1 and T2 replace the model work in
 | **T2.1 ✅** | Per-route cutoff station selection. **Done: 88.4% get an observation, up from 47%.** But see the split below — only **52.5%** are true en-route |
 | **T2.2** | Empirical remaining-delay distribution given current delay. *Pass:* see the revised criteria below — **deadline risk accuracy is primary, MAE is secondary** |
 | **T2.3 ✅** | Tier handover: information-driven, explained, stale-safe. **Done, 24/24** — also corrected the impossibility claim and a 21-run completion-boundary leak |
-| **T2.4** | Fog and congestion as **context warnings only** — no numerical adjustment. *Pass:* removing a warning never changes a probability |
+| **T2.4 ✅** | Fog and congestion as context only. **Done, 33/33** — also fixed the same completion-boundary leak in **Tier 1** |
 
 #### T2.1 result — and the distinction it forced (17 Dec 2026)
 
@@ -1227,6 +1227,75 @@ artefact is intact.
 
 **Persistence is now internal only** — a diagnostic baseline and fallback,
 never a second number shown to a passenger.
+
+#### T2.4 result — the warning layer (17 Dec 2026)
+
+`gatetime/warnings.py`, `scripts/15_checkpoint_T2_4.py`, 33/33 checks.
+
+**The Tier 1 audit found the same defect.** Tier 1's `DistributionStore`
+filtered on `start_date` exactly as Tier 2 had, admitting **23 overnight
+journeys** still in motion at the boundary. Fixed identically; Tier 1 now
+exposes `excluded_in_flight` too. Train 12229→NDLS goes from n=297 to n=296
+and the median is unchanged at 5 min, so no conclusion moves — but the leak was
+real in both engines, and finding it in one should have prompted checking the
+other at the time.
+
+T1, T2.2 and T2.3 were all re-run after the change and remain green.
+
+**Freshness is now configurable** per call (`max_age_min`), not a buried
+constant; the limit in force is reported in the response, and a retained
+estimate is never presented as current — the same 120-minute-old reading is
+live at a 180-minute limit and stale at a 30-minute one.
+
+**The warning layer carries four kinds of claim**, because they are different
+epistemic objects and conflating them would mislead:
+
+| kind | what it asserts | example |
+| --- | --- | --- |
+| `forecast` | a weather model's prediction | dense fog near Kanpur, visibility ~120 m |
+| `historical_association` | a pattern in our data — **not a cause** | "about 98 minutes later on foggy nights … not a prediction for your train" |
+| `observed_disruption` | a reported railway fact | cancellation, diversion, corridor running ~58 min late |
+| `data_status` | a statement about **our own coverage** | source down, quota low, too few observations |
+
+Each warning carries code, kind, severity, location, source, timestamp, a
+stale flag and a passenger-facing message.
+
+**The guarantee that matters — a warning never moves a number.** Verified
+three ways:
+
+| warning set | Tier 1 p_miss | Tier 2 p_miss |
+| --- | --- | --- |
+| none | 0.1768 | 0.9926 |
+| fog only | 0.1768 | 0.9926 |
+| congestion only | 0.1768 | 0.9926 |
+| everything (7 warnings) | 0.1768 | 0.9926 |
+
+Plus 12 train/deadline combinations with zero differences, and a **structural**
+check: `tier1.deadline_risk` takes only `(dist, slack_min)` and
+`exceedance` only `(minutes)`, so there is no parameter through which a warning
+could reach a probability, and `warnings.py` contains no `p_miss` symbol at all.
+(An earlier version of this test compared a call with itself and proved
+nothing; it was replaced.)
+
+**Specific behaviours asserted:**
+
+- Inferred congestion is **not** claimed as an operational cause —
+  `is_confirmed_cause: false`, and the message says "the cause is not reported".
+- **Absence of data is not normality:** no corridor reports yields *"this is not
+  an indication that the route is clear"*, and fewer than 5 observations says so.
+- **Route and time relevance:** fog at Etawah on 18 Dec does not appear on a
+  16 Dec journey; a 20 Dec journey gets no warning from 16 Dec weather.
+- **Cancellations are separate** — `is_cancelled` is its own field, never
+  blended into a delay probability, because a cancelled train is not a late one.
+- **Failures are contained:** each adapter is wrapped, so a broken source lands
+  in `sources_failed` and degrades the context while both engines keep running.
+- **Quota awareness:** below `RAILRADAR_MONTHLY_FLOOR` the response says live
+  tracking is being rationed; an unavailable source says the estimate is
+  historical only.
+- **Cache-ready for A4:** `cache_key()` is clock-free and stable, and adapters
+  publish keys (`gt:fog:CNB:2026-12-16T03`).
+
+The context block attaches alongside the frozen envelope without altering it.
 
 ### Phase T3 — API · Phase T4 — Frontend · Phase T5 — Fog replay and demo
 
