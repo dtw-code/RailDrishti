@@ -50,6 +50,20 @@ QUERIES = [
         "deadline": "2026-12-20T09:00:00+05:30"}),
     ("replay", "/replay", {"date": "2026-12-10", "from": "LKO", "to": "NDLS"}),
     ("replay_missing", "/replay", {"date": "2020-01-01"}),
+    # A2.8 — a "+" that was never encoded arrives as a space. This must be a
+    # 422, never a quietly different deadline.
+    ("deadline_mangled_offset", "/search", {
+        "from": "LKO", "to": "NDLS", "date": "2026-12-20",
+        "deadline": "2026-12-20T09:00:00 05:30"}),
+    ("observed_at_mangled_offset", "/reassess", {
+        "train_number": "12229", "dest_code": "NDLS", "date": "2026-12-17",
+        "deadline": "2026-12-18T09:00:00+05:30",
+        "observed_station": "CNB", "observed_delay_min": 95,
+        "observed_at": "2026-12-18T05:10:00 05:30"}),
+    # The same deadline written three legitimate ways must agree.
+    ("deadline_as_utc", "/search", {
+        "from": "LKO", "to": "NDLS", "date": "2026-12-20",
+        "deadline": "2026-12-20T03:30:00Z", "last_mile_min": 45}),
     ("invalid_station", "/search", {
         "from": "XXXX", "to": "NDLS", "date": "2026-12-20",
         "deadline": "2026-12-20T09:00:00+05:30"}),

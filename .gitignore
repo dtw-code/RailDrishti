@@ -11,3 +11,6 @@ samconfig.toml
 # AWS: never commit credentials or account-local state
 .aws/
 *.gatetime-backup
+
+# A2: the Lambda deployment package (197 MB unzipped, 61 MB zipped)
+build/

@@ -190,6 +190,29 @@ def main(argv: list[str]) -> int:
               f"misses {ca.get('misses')}/{cb.get('misses')}, "
               f"hits {ca.get('hits')}/{cb.get('hits')} (cumulative)")
 
+    # ---------------------------------------------------------- A2.8
+    print("\nA2.8 — a mangled deadline offset cannot move the deadline")
+    for cap, label in ((pre, "precomputed"), (hist, "history")):
+        mang = cap["responses"]["deadline_mangled_offset"]
+        check(f"an unencoded '+' is refused, not reinterpreted ({label})",
+              mang["status"] == 422, f"status {mang['status']}")
+        detail = str(mang["json"].get("detail", ""))
+        check(f"and the message says how to fix it ({label})",
+              "%2B" in detail and "space" in detail,
+              detail[:100] + "…")
+        obs = cap["responses"]["observed_at_mangled_offset"]
+        check(f"the same guard covers observed_at ({label})",
+              obs["status"] == 422, f"status {obs['status']}")
+    # 03:30Z and 09:00+05:30 are the same instant: the engine must not care how
+    # the traveller wrote it.
+    utc = pre["responses"]["deadline_as_utc"]["json"]
+    ist = pre["responses"]["search"]["json"]
+    check("the same instant written two legal ways gives the same answer",
+          json.dumps(utc.get("trains"), sort_keys=True)
+          == json.dumps(ist.get("trains"), sort_keys=True),
+          f"{len(utc.get('trains', []))} trains, deadline "
+          f"{utc.get('deadline')} == {ist.get('deadline')}")
+
     # ---------------------------------------------------------- A2.6
     print("\nA2.6 — the deployment package")
     if not PKG.exists():
@@ -206,6 +229,38 @@ def main(argv: list[str]) -> int:
         check("compiled extensions are Linux, not Windows",
               bool(sos) and not pyds,
               f"{len(sos)} .so, {len(pyds)} .pyd")
+
+    # ---------------------------------------------------------- A2.9
+    if "--parity" in argv:
+        i = argv.index("--parity")
+        win, lin = (json.loads(Path(p).read_text(encoding="utf-8"))
+                    for p in argv[i + 1:i + 3])
+        print("\nA2.9 — the built package on Linux answers identically")
+        check("the Linux run really used the built package",
+              "build" in lin["loaded_from"]["pyarrow"].replace("\\", "/"),
+              lin["loaded_from"]["pyarrow"])
+        check("same pinned numeric stack on both",
+              all(lin["platform"][k] == win["platform"][k]
+                  for k in ("pandas", "numpy", "pyarrow")),
+              f"pandas {lin['platform']['pandas']}, numpy "
+              f"{lin['platform']['numpy']}, pyarrow {lin['platform']['pyarrow']}")
+        differing = sorted(k for k in win["responses"]
+                           if json.dumps(win["responses"][k], sort_keys=True)
+                           != json.dumps(lin["responses"].get(k), sort_keys=True))
+        check(f"all {len(win['responses'])} handler responses byte-identical "
+              f"across {win['platform']['system']} py"
+              f"{win['platform']['python']} and {lin['platform']['system']} py"
+              f"{lin['platform']['python']}",
+              not differing,
+              "nothing normalised" if not differing
+              else "differs: " + ", ".join(differing))
+        check("the unencoded '+' is refused on Linux too",
+              lin["unencoded_plus"]["status"] == 422,
+              f"status {lin['unencoded_plus']['status']}")
+        check("warm latency leaves room under the 400 ms budget",
+              lin["warm_ms"]["median"] < 400,
+              f"median {lin['warm_ms']['median']:.0f} ms, max "
+              f"{lin['warm_ms']['max']:.0f} ms on Linux")
 
     # ---------------------------------------------------------- A2.7
     if "--deployed" not in argv:

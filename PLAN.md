@@ -1679,6 +1679,108 @@ would be about $0.0002/month. Month-to-date spend is still $0.00 and
 5. **`botocore[crt]` is now required locally** to resolve the `aws login`
    session; without it boto3 raises `MissingDependencyException`.
 
+#### A2 result — the package builds, and the stack is identical on Linux (18 Dec 2026)
+
+`scripts/18_checkpoint_A2.py`, **33/33 checks**, plus the whole regression suite
+re-run under **Python 3.12 on Linux** (`scripts/a2_linux_suite.sh`): `00`,
+`11`–`18`, all green. **The function is NOT deployed** — this is the package and
+the parity evidence, awaiting approval.
+
+**Two load paths, one set of answers.** `api/engine.py` serves either from the
+five compact artefacts (what Lambda uses) or by rebuilding from
+`corridor_stops.parquet` (what builds them). All twelve handler responses are
+**byte-identical across the two paths with nothing normalised away** — the clock
+is frozen in the capture harness rather than in the application, so the
+comparison includes every timestamp. Engine load drops from 510 ms to 130 ms.
+
+**A1 exported the distributions but not the timetable**, so `candidates()` still
+needed the 350k-row history and the cold start it bought was theoretical.
+`dist/timetable.parquet` (4 KB) and `dist/replay.parquet` (20 KB) close that;
+they are lookup tables, not distributions, built by the same
+`sort_values().groupby().last()` the request path used before they existed.
+
+**Why pip claimed `pydantic-core` had only version 0.0.1.** Not an index
+problem, and not a missing wheel: `pip --platform` is an **exact allowlist, not
+a minimum**. Passing only `manylinux_2_28_x86_64` filtered out every real wheel
+and left the universal `pydantic_core-0.0.1-py3-none-any.whl` as the sole
+candidate, so *every* pin reported "from versions: 0.0.1". The official
+`pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`
+was there the whole time; downloaded and verified, SHA-256
+`470bbc24…51bdb6d`, matching the index. **pandas 3.1.2 publishes
+`manylinux_2_28` only and pydantic-core publishes `manylinux_2_17`, so the build
+needs BOTH tags passed together.** That one mistaken conclusion cost a
+checkpoint; the lesson is that `--platform` never implies compatibility with an
+older tag.
+
+**Runtime: `python3.12`, x86_64.** Not the `python3.11` this plan originally
+named. 3.11's Lambda runtime is Amazon Linux 2 at glibc 2.26, which cannot load
+`manylinux_2_28` wheels; 3.12 is Amazon Linux 2023 at glibc 2.34, which loads
+both tags. The alternative — the managed AWS SDK for pandas layer — would pin
+production to pandas 2.x while every validated number in T1–T3 came from pandas
+3.1.2, and running production on a different major of the library the engines
+were validated against is the worse trade.
+
+| package | |
+| --- | --- |
+| unzipped | **197.2 MB** (ceiling 250 MB) |
+| zipped | **61.5 MB** — over the 50 MB direct-upload limit, so it deploys **from S3** |
+| files | 2,266; 89 Linux `.so`, zero Windows `.pyd` |
+| trimmed | `__pycache__`, `pandas/tests`, `pyarrow/tests`, `pyarrow/include`, Cython sources, `libarrow_flight` (30 MB), `libarrow_s3` (16 MB) — 345 MB down to 197 MB |
+| restored | `libarrow_substrait` (6 MB): `pyarrow.lib` links it, so removing it broke the import. Found by importing in Linux, not by reading documentation |
+
+**Prediction parity is exact across platforms.** The same handler probe, run on
+Windows/py3.11.9 and on Linux/py3.12.3 **loading the built package**, returns
+**all twelve responses byte-identical**. Stronger still: every one of the six
+artefacts rebuilt from scratch under Linux/py3.12 is **byte-identical by SHA-256**
+to the Windows/py3.11 build, the two A1 artefacts whose bytes are already
+verified against S3 included. Warm latency on Linux: **64 ms median, 69 ms max**
+against a 400 ms budget; engine load 497 ms against a 3 s cold-start budget.
+
+**`sam local invoke` was not run.** SAM CLI is not installed and the Docker
+daemon is stopped. The real Mangum handler was invoked in-process on an API
+Gateway **HTTP API v2** event instead, in both environments. That exercises the
+same entry point; it is not a container run and is not claimed to be.
+
+##### The deadline that moved itself
+
+A **"+" in a query string is a space**, so an unencoded offset arrives mangled:
+`deadline=2026-12-20T09:00:00+05:30` becomes `"2026-12-20T09:00:00 05:30"`,
+which pandas parses happily as **05:30** — four and a half hours earlier than
+the traveller typed, with every probability downstream answering a question
+nobody asked. Found by building the gateway event by hand.
+
+`api.main._parse_dt` now refuses the mangled form with a 422 naming the fix,
+for `deadline` and `observed_at` alike. The guard is narrow: `"2026-12-20
+09:00"` is still legitimate, because the giveaway is a time *already present*
+before the trailing `HH:MM` token. Asserted on both load paths, in both
+environments, and driven through the real unencoded-`+` gateway path rather
+than simulated.
+
+**The guard immediately found that the T3 checkpoint had the bug.** Its
+module-level `DEADLINE` went into the `/search` URLs with a raw `+` — the Tier 2
+cases further down already encoded theirs — so **every `/search` case in T3 ran
+against 05:30, not 09:00**. T3's conclusions do not move: on that date and
+corridor every candidate train misses a 09:00 deadline too (11 impossible, 1
+insufficient under both), which is precisely why the wrong value went unnoticed.
+The script now reports **67 passing checks** against the 64 recorded at T3; the
+three-check difference was not traced, and no T3 figure changed.
+
+**A5 requirement, recorded here so it is not rediscovered in a browser:** the
+frontend MUST percent-encode datetime query parameters (`%2B`, not `+`), or send
+them as `Z`. The API now rejects the mangled form instead of silently answering
+a different question, so the failure is visible — but it is still a failure.
+
+**Deferred deliberately:** `cache.hits` is a cumulative process counter, so two
+identical requests to the same warm container do not return identical envelopes.
+Contract v2 is frozen; the checkpoint excludes the cache block and asserts that
+`fetches`, `keys` and `misses` agree. **Fix it at A4**, where the cache becomes
+DynamoDB.
+
+**Still to do before A2 closes:** create `GateTimeLambdaExecutionRole`, upload
+the package and the two new artefacts, create the function with a reserved
+concurrency cap and 7-day log retention, and verify the deployed JSON against
+the local run. None of it is done; no AWS resource was created at A2.
+
 ---
 
 ## 10. What makes this win, in one paragraph

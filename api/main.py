@@ -11,6 +11,7 @@ assembles the v2 envelope. It never computes or adjusts a probability.
 from __future__ import annotations
 
 import os
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -44,7 +45,34 @@ CACHE = ctxmod.ContextCache()
 # validation helpers
 # --------------------------------------------------------------------------
 
+# A "+" in a query string means SPACE, so an unencoded offset arrives mangled:
+#   deadline=2026-12-20T09:00:00+05:30  ->  "2026-12-20T09:00:00 05:30"
+# pandas parses that happily and silently returns 05:30, four and a half hours
+# EARLIER than the deadline the traveller typed. Every probability downstream is
+# then answering a question nobody asked. Found at A2 by building an API Gateway
+# event by hand; the client must percent-encode (an A5 requirement), but a
+# deadline that quietly moves is not something to leave to the client.
+_MANGLED_OFFSET = re.compile(r"^\d{1,2}:\d{2}$")
+
+
+def _looks_like_a_mangled_offset(value: str) -> bool:
+    """True when the trailing token is an offset whose "+" became a space."""
+    parts = value.strip().split()
+    if len(parts) < 2 or not _MANGLED_OFFSET.match(parts[-1]):
+        return False
+    # "2026-12-20 09:00" is legitimate: a date, then a time. The giveaway is a
+    # time ALREADY present before the trailing token.
+    return any(":" in p for p in parts[:-1])
+
+
 def _parse_dt(value: str, field: str) -> pd.Timestamp:
+    if isinstance(value, str) and _looks_like_a_mangled_offset(value):
+        raise HTTPException(
+            422,
+            f"{field} looks like a timezone offset whose '+' was not encoded: "
+            f"{value!r}. In a query string '+' means a space, so this would "
+            f"silently become a different time. Percent-encode it as %2B, or "
+            f"send the offset as 'Z' or a negative offset.")
     try:
         ts = pd.Timestamp(value)
     except (ValueError, TypeError):

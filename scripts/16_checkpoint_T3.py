@@ -10,6 +10,7 @@ Run:  py -3.11 scripts\\16_checkpoint_T3.py
 from __future__ import annotations
 
 import sys
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -22,6 +23,12 @@ from gatetime import context as ctxmod, tier1, tier2
 
 DATE = "2026-12-18"
 DEADLINE = "2026-12-18T09:00:00+05:30"
+# A raw "+" in a query string is a SPACE. This constant used to go into the URLs
+# below unencoded, so every /search case ran against "2026-12-18T09:00:00 05:30"
+# -- 05:30, four and a half hours earlier than intended. The Tier 2 cases further
+# down already encoded theirs; this one did not. Found at A2 by the guard in
+# api.main._parse_dt, which now refuses the mangled form outright.
+DEADLINE_Q = urllib.parse.quote(DEADLINE)
 ok = True
 
 
@@ -56,17 +63,17 @@ def main_() -> int:
     print("=" * 74)
     cases = [
         ("missing params", "/search", 422),
-        ("bad origin", f"/search?from=XXX&to=NDLS&date={DATE}&deadline={DEADLINE}", 422),
-        ("bad dest", f"/search?from=LKO&to=XXX&date={DATE}&deadline={DEADLINE}", 422),
-        ("bad date", f"/search?from=LKO&to=NDLS&date=notadate&deadline={DEADLINE}", 422),
+        ("bad origin", f"/search?from=XXX&to=NDLS&date={DATE}&deadline={DEADLINE_Q}", 422),
+        ("bad dest", f"/search?from=LKO&to=XXX&date={DATE}&deadline={DEADLINE_Q}", 422),
+        ("bad date", f"/search?from=LKO&to=NDLS&date=notadate&deadline={DEADLINE_Q}", 422),
         ("bad deadline", f"/search?from=LKO&to=NDLS&date={DATE}&deadline=soon", 422),
-        ("negative last mile", f"/search?from=LKO&to=NDLS&date={DATE}&deadline={DEADLINE}&last_mile_min=-5", 422),
-        ("valid", f"/search?from=LKO&to=NDLS&date={DATE}&deadline={DEADLINE}", 200),
+        ("negative last mile", f"/search?from=LKO&to=NDLS&date={DATE}&deadline={DEADLINE_Q}&last_mile_min=-5", 422),
+        ("valid", f"/search?from=LKO&to=NDLS&date={DATE}&deadline={DEADLINE_Q}", 200),
     ]
     for label, url, want in cases:
         got = client.get(url).status_code
         check(f"{label} -> {want}", got == want, f"got {got}")
-    bad = client.get(f"/search?from=XXX&to=NDLS&date={DATE}&deadline={DEADLINE}")
+    bad = client.get(f"/search?from=XXX&to=NDLS&date={DATE}&deadline={DEADLINE_Q}")
     check("the error names the allowed values",
           "must be one of" in bad.text, bad.json()["detail"][:80])
 
@@ -74,7 +81,7 @@ def main_() -> int:
     print("\n" + "=" * 74)
     print("3. /search \u2014 v2 ENVELOPE")
     print("=" * 74)
-    r = client.get(f"/search?from=LKO&to=NDLS&date={DATE}&deadline={DEADLINE}")
+    r = client.get(f"/search?from=LKO&to=NDLS&date={DATE}&deadline={DEADLINE_Q}")
     body = r.json()
     trains = body["trains"]
     print(f"  {len(trains)} trains, "
@@ -198,7 +205,7 @@ def main_() -> int:
           ctxmod.build_shared_context.__doc__ is not None
           and cache.stats["keys"] == 1)
 
-    r2 = client.get(f"/search?from=LKO&to=NDLS&date={DATE}&deadline={DEADLINE}")
+    r2 = client.get(f"/search?from=LKO&to=NDLS&date={DATE}&deadline={DEADLINE_Q}")
     check("a repeated real search reuses the cache",
           r2.json().get("cache", {}).get("hits", 0) >= 1,
           str(r2.json().get("cache")))
@@ -289,7 +296,7 @@ def main_() -> int:
 
     # insufficient data
     r = client.get(f"/reassess?train_number=00000&dest_code=NDLS&date={DATE}"
-                   f"&deadline={DEADLINE}")
+                   f"&deadline={DEADLINE_Q}")
     bi = r.json()
     check("an unknown train returns insufficient_data, not a guess",
           r.status_code == 200
@@ -309,7 +316,7 @@ def main_() -> int:
     main.CACHE = ctxmod.ContextCache()
     try:
         rf = client.get(f"/search?from=LKO&to=NDLS&date={DATE}"
-                        f"&deadline={DEADLINE}")
+                        f"&deadline={DEADLINE_Q}")
     finally:
         wxmod.load_or_fetch = realw
     bf = rf.json()
