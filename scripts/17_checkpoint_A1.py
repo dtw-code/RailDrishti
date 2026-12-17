@@ -400,8 +400,16 @@ def s3_checks(live1, pairs, slacks, known) -> None:
     print("\nA1.9 — the bytes in S3 are the bytes on disk")
     listed = {o["Key"]: o["Size"] for o in
               s3.list_objects_v2(Bucket=BUCKET).get("Contents", [])}
-    check("exactly the four A1 objects, nothing else",
-          set(listed) == set(OBJECTS), ", ".join(sorted(listed)))
+    # A2 adds the timetable and replay lookup tables to the same bucket, so
+    # this asserts A1's four are intact and that anything else present is a
+    # DECLARED serving artefact rather than a stray upload.
+    from api import artefacts as _art
+    allowed = set(OBJECTS) | set(_art.SERVING) | set(_art.ARCHIVE_ONLY)
+    stray = sorted(set(listed) - allowed)
+    check("A1's four objects are all present",
+          set(OBJECTS) <= set(listed), ", ".join(sorted(listed)))
+    check("and nothing undeclared is in the bucket", not stray,
+          "no stray objects" if not stray else ", ".join(stray))
     bodies = {}
     for key, local in OBJECTS.items():
         body = s3.get_object(Bucket=BUCKET, Key=key)["Body"].read()

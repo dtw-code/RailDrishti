@@ -8,17 +8,28 @@ only.
 from __future__ import annotations
 
 import datetime as _dt
+import os as _os
 from pathlib import Path
 
 # --- paths -----------------------------------------------------------------
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
+# GATETIME_DATA moves the artefact directory. A Lambda package is read-only, so
+# there the artefacts are downloaded to /tmp and this points at them; locally
+# it is unset and nothing changes.
+DATA = Path(_os.environ.get("GATETIME_DATA") or (ROOT / "data"))
 FIXTURES = ROOT / "fixtures"
 MODELS = ROOT / "models"
 
 for _d in (DATA, FIXTURES, MODELS):
-    _d.mkdir(exist_ok=True)
+    try:
+        _d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        # Read-only filesystem: /var/task in Lambda. Nothing to create there --
+        # whatever exists is baked into the package, and the writable paths are
+        # under /tmp. Failing the import over this would take the whole
+        # function down at cold start.
+        pass
 
 # --- corridor --------------------------------------------------------------
 

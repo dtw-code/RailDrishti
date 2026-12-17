@@ -114,6 +114,7 @@ def health() -> dict:
         "status": "ok",
         "contract_version": engine.CONTRACT_VERSION,
         "engines_loaded": engine.ready(),
+        "load_mode": engine.mode(),
         "artefact_present": art.exists(),
         "artefact_bytes": art.stat().st_size if art.exists() else None,
         "as_of": str(engine.AS_OF.date()),
@@ -283,7 +284,9 @@ def replay(
     origin = _check_station(origin, config.ORIGIN_STATIONS, "from")
     dest = _check_station(dest, config.DEST_STATIONS, "to")
     st = engine.load()
-    runs = st["runs"]
+    # Recorded outcomes only: the compact replay table, not the 350k-row
+    # history, so this endpoint works on the precomputed path too (A2).
+    runs = st["replay"]
     sel = runs[(pd.to_datetime(runs["start_date"]).dt.date == jd)
                & (runs["origin_code"] == origin)
                & (runs["dest_code"] == dest)]
