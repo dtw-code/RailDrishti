@@ -1022,10 +1022,48 @@ the previous checkpoint is green.** Phases T1 and T2 replace the model work in
 
 | | |
 | --- | --- |
-| **T2.1** | Per-route cutoff station selection (fixes the 47% coverage). *Pass:* ≥80% of runs get a usable cutoff |
+| **T2.1 ✅** | Per-route cutoff station selection. **Done: 88.4% get an observation, up from 47%.** But see the split below — only **52.5%** are true en-route |
 | **T2.2** | Empirical remaining-delay distribution given current delay. *Pass:* beats persistence on the eligible December sample |
 | **T2.3** | Tier handover with an explanation string. *Pass:* a changed verdict always carries a reason naming the cause |
 | **T2.4** | Fog and congestion as **context warnings only** — no numerical adjustment. *Pass:* removing a warning never changes a probability |
+
+#### T2.1 result — and the distinction it forced (17 Dec 2026)
+
+Choosing the last reporting corridor station per run, with ≥60 min lead:
+
+| | coverage |
+| --- | --- |
+| any observation | **88.4%** (5,334 runs) |
+| **true en-route** | **52.5%** (3,169 runs) |
+| no usable cutoff → falls back to Tier 1 | 11.6% (703 runs) |
+
+The gap is real and I nearly reported 88.4% without it. **41% of cutoffs land on
+Lucknow itself** — the train's own origin. Those runs report from no other
+corridor waypoint, because they reach Delhi via the northern route
+(Sitapur–Bareilly–Moradabad), which none of §`config.WAYPOINTS` covers.
+
+An origin observation says only "it left late". That is **pre-departure
+reassessment**, not in-journey prediction, so the two must be reported
+separately — which maps cleanly onto the brief's own tier split:
+
+| cutoff kind | share | serves |
+| --- | --- | --- |
+| `origin` | 41% of cutoffs | pre-departure reassessment |
+| `en_route` | 59% of cutoffs | in-journey prediction |
+
+Cutoff stations chosen: LKO 41%, ALJN 25%, CNB 19%, GZB 9%, TDL 7%.
+Coverage by destination: DLI 99.7%, ANVT 92.8%, NDLS 79.3%.
+
+Two further notes:
+
+- **243 runs were still short of Delhi after their scheduled arrival time.**
+  That is a strong "already doomed" signal Tier 2 should surface explicitly.
+- A badly delayed train legitimately passes its cutoff station *after* it was
+  due at the destination, so the invariant to assert is against **actual**
+  arrival, not scheduled. My first version asserted the wrong one and failed.
+- **Known limitation:** the northern route is invisible to the waypoint set. If
+  en-route coverage needs to rise, add Bareilly/Moradabad waypoints — but that
+  also means re-pulling weather. Not worth it before T3.
 
 ### Phase T3 — API · Phase T4 — Frontend · Phase T5 — Fog replay and demo
 
@@ -1035,6 +1073,154 @@ has 5 fog-hours against last December's 450, so a live demo shows no fog).
 **Priority order, per the brief:** advance planning first, then pre-departure
 reassessment, then in-journey. Continuous live tracking is explicitly last and
 may be cut.
+
+---
+
+## 12. AWS checkpoints
+
+AWS integration is a **core hackathon requirement**; AI/ML is not. Dropping
+LightGBM from production (§9d) therefore costs nothing against the judging
+criteria — and §5's architecture is unchanged by it, because SageMaker was
+already excluded. The serverless shape stays exactly as planned; only the thing
+inside the Lambda got simpler and faster.
+
+**Local-first is preserved.** Every engine stays a pure Python function,
+testable with no AWS account. AWS is a deployment target, never a dependency of
+the demo.
+
+### API contract — freeze this before T3, so nothing needs rewriting
+
+Both engines must be reachable behind one HTTP surface. Lock these shapes now:
+
+| route | method | purpose |
+| --- | --- | --- |
+| `/search` | GET | Tier 1 advance assessment. `from`, `to`, `date`, `deadline`, `last_mile_min` |
+| `/reassess` | GET | Tier 2. `train_number`, `dest_code`, `date`, `deadline` |
+| `/replay` | GET | Fog replay for the demo. `date`, `from`, `to` |
+| `/health` | GET | Liveness, model/data version |
+
+Response envelope for `/search` and `/reassess`:
+
+```json
+{ "tier": 1, "as_of": "...", "deadline": "...", "trains": [
+    { "train_number": "12229", "train_name": "LUCKNOW MAIL",
+      "p_miss": 0.176, "status": "ok", "n_runs": 297,
+      "median_delay": 5.0, "range_low": -1.0, "range_high": 78.6,
+      "verdict": "Risky", "reason": "...", "warnings": ["dense fog likely near Kanpur"] } ],
+  "data_version": "2026-12-16" }
+```
+
+`tier1.assess()` already returns these field names, so the contract is met
+today. Two compatibility requirements follow, both recorded as dependencies:
+
+1. **`DistributionStore` needs a `from_precomputed()` path.** It currently
+   builds from a 350k-row stops frame — fine locally, far too slow and too
+   large for a Lambda cold start. A1 exports compact precomputed distributions;
+   the loader reads those. *This is the one code change AWS forces.*
+2. **No pandas work at request time.** Precompute in the nightly job, serve
+   lookups only.
+
+### Checkpoints
+
+Each is independently testable. **A0 gates everything.**
+
+#### A0 · Account guardrails
+- **Depends on:** nothing. Do this first.
+- **Deliverable:** budget alarm, non-root IAM user, region pinned `ap-south-1`.
+- **Pass:** `aws sts get-caller-identity` prints the account id; a budget exists
+  with your email on it.
+- **Fail:** any resource created before the budget exists. Stop and set it.
+- **Cost:** free.
+
+#### A1 · S3 — datasets and precomputed distributions
+- **Depends on:** A0; Phase T1 complete.
+- **Deliverable:** bucket holding `data/corridor_stops.parquet`,
+  `data/weather_hourly.parquet`, and `dist/distributions.parquet` — the
+  precomputed per-(train, destination) quantiles and exceedance rates.
+- **Pass:** `aws s3 ls` shows all three; a local script loads
+  `distributions.parquet` and reproduces a known `p_miss` from checkpoint T1 to
+  within 0.001.
+- **Fail:** distributions file larger than ~5 MB (then aggregate harder), or
+  reproduced `p_miss` disagrees — meaning the export lost information.
+- **Cost:** pennies. 5 GB free for 12 months. Keep Block Public Access **on**.
+
+#### A2 · Lambda — serving both engines
+- **Depends on:** A1.
+- **Deliverable:** one Python 3.11 function, FastAPI + Mangum, loading
+  `distributions.parquet` from S3 once per container.
+- **Pass:** `sam local invoke` returns a valid `/search` envelope; deployed
+  function returns **byte-identical JSON** to the local `uvicorn` run for the
+  same query; cold start under 3 s, warm under 400 ms.
+- **Fail:** needing a VPC (it must not), or a package over 250 MB unzipped —
+  dropping LightGBM from production makes both far easier, which is a real
+  benefit of §9d.
+- **Cost:** 1M requests/month always free. **Never attach a VPC** — a NAT
+  Gateway is ~$32/month.
+
+#### A3 · API Gateway — the public endpoint
+- **Depends on:** A2.
+- **Deliverable:** HTTP API (not REST — cheaper, simpler) with the four routes,
+  CORS allowing the Amplify origin.
+- **Pass:** `curl` against the public URL returns the same JSON as `sam local`;
+  a browser fetch from the Amplify origin succeeds without a CORS error.
+- **Fail:** CORS blocked (the most common first-timer wall — fix at the API, not
+  in the frontend), or routes returning 403 from a missing stage.
+- **Cost:** 1M requests/month free for 12 months.
+
+#### A4 · DynamoDB — cache and monitored journeys
+- **Depends on:** A0.
+- **Deliverable:** `gatetime-cache`, partition key `pk`, on-demand, **TTL
+  enabled on `ttl`**. Two item kinds: `rr#<endpoint>#<args>` for RailRadar
+  responses, `trip#<id>` for saved journeys.
+- **Pass:** a repeated `/search` makes **zero** new RailRadar calls, proven by
+  an unchanged `X-RateLimit-Remaining-Month`; a written item disappears after
+  its TTL.
+- **Fail:** TTL not enabled (storage grows forever), or cache misses on repeat —
+  which would burn the 500-request monthly quota.
+- **Cost:** 25 GB free. Enabling TTL is what keeps it there.
+
+#### A5 · Amplify — frontend hosting
+- **Depends on:** A3.
+- **Deliverable:** static frontend deployed, pointing at the API Gateway URL.
+- **Pass:** public HTTPS URL loads, a search completes end to end, usable at
+  375 px width.
+- **Fail:** API URL hard-coded to localhost in the built bundle.
+- **Cost:** free tier covers demo traffic. **Delete the app after submission.**
+
+#### A6 · CloudWatch — monitoring and logging
+- **Depends on:** A2.
+- **Deliverable:** structured JSON logs per request (route, latency, cache
+  hit/miss, RailRadar quota remaining, data version); one metric filter and
+  alarm on error rate.
+- **Pass:** a log group shows a real invocation with the quota figure in it;
+  a deliberately bad request raises the alarm. **Screenshot this for the video.**
+- **Fail:** `print()`-only logs with no structure, or no retention set — logs
+  are the cheapest evidence of "Built on AWS" and a judge will look.
+- **Cost:** 5 GB ingest free. **Set retention to 7 days**; the default is
+  "never expire".
+
+#### A7 · EventBridge + SES — proactive reassessment *(conditional)*
+- **Depends on:** A4, A6, and **Phase T2 complete**.
+- **Deliverable:** a schedule firing a reassessment Lambda that re-scores saved
+  trips and emails when a verdict changes.
+- **Pass:** a seeded trip whose verdict changes produces exactly one email;
+  an unchanged verdict produces none.
+- **Fail:** fan-out that could exceed the RailRadar quota — **cap re-checks at
+  20 trips per run and refuse below 300 remaining requests**.
+- **Cost:** EventBridge effectively free. **Use SES (email), not SNS SMS** —
+  SMS costs real money per message.
+- **Cut this first** if time is short. It is explicitly subject to time and
+  quota constraints.
+
+### Ordering and the Saturday risk
+
+A0 → A1 → A2 → A3 → A5 are the critical path; A4 and A6 can run in parallel
+with A2/A3; A7 is optional. **Target A0–A3 before Saturday lunch**, since A2 is
+the step most likely to stall (Docker, IAM, packaging). The CloudShell fallback
+in §8D stays the escape hatch.
+
+**Teardown after submission:** delete the Amplify app, then `sam delete`. The
+budget alarm stays as the backstop.
 
 ---
 
