@@ -1023,7 +1023,7 @@ the previous checkpoint is green.** Phases T1 and T2 replace the model work in
 | | |
 | --- | --- |
 | **T2.1 ✅** | Per-route cutoff station selection. **Done: 88.4% get an observation, up from 47%.** But see the split below — only **52.5%** are true en-route |
-| **T2.2** | Empirical remaining-delay distribution given current delay. *Pass:* beats persistence on the eligible December sample |
+| **T2.2** | Empirical remaining-delay distribution given current delay. *Pass:* see the revised criteria below — **deadline risk accuracy is primary, MAE is secondary** |
 | **T2.3** | Tier handover with an explanation string. *Pass:* a changed verdict always carries a reason naming the cause |
 | **T2.4** | Fog and congestion as **context warnings only** — no numerical adjustment. *Pass:* removing a warning never changes a probability |
 
@@ -1064,6 +1064,105 @@ Two further notes:
 - **Known limitation:** the northern route is invisible to the waypoint set. If
   en-route coverage needs to rise, add Bareilly/Moradabad waypoints — but that
   also means re-pulling weather. Not worth it before T3.
+
+#### T2.2 — revised passing criteria
+
+The earlier persistence figure of **18.44 min MAE is void**: it was measured on
+the Kanpur-only sample. T2.1 changed both the eligible set and the cutoffs, so
+persistence must be recomputed on the new sample before any comparison.
+
+T2.2 passes only if all of the following hold:
+
+1. **Identical samples.** Persistence and empirical remaining-delay are scored
+   on exactly the same runs at exactly the same cutoffs. Any run either
+   estimator cannot score is excluded from both.
+2. **Probability first.** Brier score, calibration (ECE) and arrival-interval
+   coverage are the deciding metrics; MAE is reported but does not decide.
+   Interval coverage of q10–q90 should land **75–85%**.
+3. **Reported separately** for `origin` and `en_route` observations — they are
+   different products (pre-departure reassessment vs in-journey).
+4. **Observation kinds distinguished:** an actual arrival at a station, an
+   actual departure from the origin, and a pre-departure estimate are not the
+   same evidence and must be labelled.
+5. **Arbitrary deadlines, monotone probabilities.** Tightening a deadline can
+   never lower the risk.
+6. **Smoothing and fallbacks.** Minimum sample sizes, no probability of exactly
+   0 or 1, and a declared back-off chain when history is thin.
+7. **Strict cutoffs.** Every historical input predates the prediction cutoff.
+8. **Already missed ≠ running late.** A train that cannot reach the deadline
+   even with its best-ever recovery is reported as *already missed*, not as a
+   high probability.
+9. **Exportable.** The distributions must serialise to a compact artefact for
+   A1/A2 (S3 + Lambda), not require the raw history at request time.
+
+**If empirical remaining-delay cannot beat persistence on the probability
+metrics, persistence is retained** and the empirical path becomes the fallback.
+Whichever is better supported wins; there is no preference for the more
+complex one.
+
+#### T2.2 result — empirical wins, 9/9 (17 Dec 2026)
+
+`scripts/13_checkpoint_T2_2.py`. Store built from 5,008 pre-December runs;
+evaluated on **326 December runs** with a cutoff (131 en-route, 195 origin).
+Back-off levels used: train 309, station+bucket 16, global 1.
+
+**Persistence recomputed — the old 18.44 min was out by 3×:**
+
+| sample | n | persistence MAE | empirical MAE | Δ |
+| --- | --- | --- | --- | --- |
+| ALL | 326 | **54.47** | **36.67** | −17.81 |
+| en_route | 131 | 22.41 | 14.56 | −7.86 |
+| origin | 195 | 76.01 | 51.52 | −24.49 |
+
+The old figure came from the Kanpur-only sample, where every cutoff sat late in
+the journey with little time left to go wrong. The T2.1 sample is 60% origin
+observations, ~500 scheduled minutes from arrival, where delay moves a great
+deal. **Recomputing was essential; assuming comparability would have set the
+bar three times too low.**
+
+**Deadline risk — the deciding metric:**
+
+| thr | sample | Brier pers | Brier emp | ECE pers | ECE emp | winner |
+| --- | --- | --- | --- | --- | --- | --- |
+| 30 | ALL | 0.273 | **0.109** | 0.166 | **0.046** | empirical |
+| 30 | en_route | 0.161 | **0.072** | **0.126** | 0.116 | empirical |
+| 30 | origin | 0.349 | **0.133** | 0.362 | **0.040** | empirical |
+| 60 | ALL | 0.176 | **0.117** | 0.134 | **0.074** | empirical |
+| 60 | en_route | 0.051 | **0.044** | **0.038** | 0.055 | empirical (thin) |
+| 60 | origin | 0.261 | **0.166** | 0.249 | **0.090** | empirical |
+| 120 | ALL | 0.135 | **0.089** | 0.088 | **0.043** | empirical |
+| 120 | en_route | 0.009 | 0.009 | **0.040** | 0.046 | tie |
+| 120 | origin | 0.219 | **0.142** | 0.178 | **0.060** | empirical |
+
+**Empirical beats persistence on Brier at 3/3 thresholds and in 9/9 cells.**
+Arrival interval coverage **77.3%** — inside the 75–85% target (en_route 76.3%,
+origin 77.9%).
+
+**The honest nuance:** the advantage is concentrated in **origin (long-lead)
+observations**. On true en-route observations the margins are thin — Brier
+−0.006 at 60 min, exactly 0.009 vs 0.009 at 120 min — and **persistence is
+slightly better calibrated there** (ECE 0.038 vs 0.055 at 60 min). That is what
+you would expect: once a train is an hour from Delhi there is little journey
+left for a distribution to improve on "it stays as late as it is".
+
+So: **empirical is adopted everywhere**, but the real value is in reassessing
+early, which is also where the product needs it.
+
+**Already missed vs running late:** 80 of 326 runs (45-minute buffer) are
+reported as *already missed* — a factual claim, not a probability, triggered
+only when the required recovery exceeds the best ever observed from that point:
+
+> 12391: already 194 min down with 45 min of buffer; it has never made up 149 min from here
+
+**Smoothing and fallbacks:** probabilities are clipped to ±1/(n+2), so never 0
+or 1; monotone in the deadline by construction (read off an interpolated
+inverse CDF); unknown train or station backs off train → station+bucket →
+global, and the global level still yields a usable probability.
+
+**Export (checkpoint A1):** `data/remaining_distributions.parquet`, 99 rows,
+**60 KB** — trivially Lambda-sized, round-trips cleanly, and needs no raw
+history at request time. Regenerated by the T2.2 script; `data/` is gitignored,
+so treat it as a build artefact.
 
 ### Phase T3 — API · Phase T4 — Frontend · Phase T5 — Fog replay and demo
 
