@@ -1,0 +1,19 @@
+{
+  "BudgetName": "GateTime-ZeroSpend-NetCharges",
+  "BudgetType": "COST",
+  "TimeUnit": "MONTHLY",
+  "BudgetLimit": { "Amount": "0.01", "Unit": "USD" },
+  "CostTypes": {
+    "IncludeCredit": false,
+    "IncludeDiscount": true,
+    "IncludeOtherSubscription": true,
+    "IncludeRecurring": true,
+    "IncludeRefund": false,
+    "IncludeSubscription": true,
+    "IncludeSupport": true,
+    "IncludeTax": true,
+    "IncludeUpfront": true,
+    "UseAmortized": false,
+    "UseBlended": false
+  }
+}

@@ -7,3 +7,7 @@ models/*.txt
 samconfig.toml
 .env
 .ipynb_checkpoints/
+
+# AWS: never commit credentials or account-local state
+.aws/
+*.gatetime-backup
