@@ -1521,7 +1521,7 @@ stated limitations.** The endpoint is
 | routes | exactly four explicit `GET` routes; an undeclared path 404s at the gateway with **no Lambda invoked** |
 | integration | `AWS_PROXY`, payload 2.0, 15 s, one integration shared by all four |
 | stage | `$default`, auto-deploy |
-| throttle | **5 req/s, burst 10**, live on the stage, set before the endpoint was reachable |
+| throttle | **5 req/s, burst 5** (burst reduced from 10 after the 503 finding), live on the stage |
 | CORS | `http://localhost:5173`, `http://127.0.0.1:5173`; `GET, OPTIONS`; no credentials |
 | invoke | `apigateway.amazonaws.com`, `ArnLike` `…:kh1qigfraj/*/*` — this API alone |
 | access logging | **off, deferred to A6** |
@@ -1587,6 +1587,19 @@ An earlier run of this same test reported **zero** 429s and looked like a
 working limiter doing nothing. It was the test: from here each request spends
 ~600 ms on DNS and TLS, so fifteen "simultaneous" requests trickled in over more
 than a second and never exceeded 5/s.
+
+**Burst reduced to 5, verified once (18 Dec 2026).** The same bounded test, 40
+simultaneous requests: **17 × 429, 13 × 200, 10 × 503**, against 13/15/12 at a
+burst of 10. Fewer 503s, and they are **not eliminated** — gateway throttling is
+best-effort and distributed, and a slow invocation still holds one of the ten
+concurrency slots. No claim is made that 503 cannot happen. Ordinary paced
+requests are unaffected: all four routes answered 200 before the burst, and
+`/health` and a full 12-train `/search` both answered 200 immediately after it.
+
+One thing the pacing exposed: `/search` costs **~1.8 s end to end** against
+`/health`'s ~0.67 s. `/health` deliberately does not load the engines, so with
+traffic this sparse most `/search` calls land on a fresh container and pay the
+artefact load. The function's own warm duration is still 45 ms.
 
 ##### The deploy role, narrowed rather than merely verified
 

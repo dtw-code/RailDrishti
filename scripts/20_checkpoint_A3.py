@@ -120,9 +120,10 @@ def main(argv: list[str]) -> int:
           and th["rateLimit"] > 0, f"{th['rateLimit']}/s")
     check("a burst limit is set", isinstance(th.get("burstLimit"), int)
           and th["burstLimit"] > 0, f"{th['burstLimit']}")
-    check("the burst cannot outrun the account's 10 concurrent executions "
-          "by much", th["burstLimit"] <= 20,
-          f"burst {th['burstLimit']} against a hard ceiling of 10 concurrent")
+    check("the burst stays UNDER the account's 10 concurrent executions",
+          th["burstLimit"] < 10,
+          f"burst {th['burstLimit']} against a ceiling of 10 concurrent, so "
+          f"the gateway sheds load before the function has to refuse it")
     limitation(
         "throttling bounds the rate, not the monthly total",
         f"{th['rateLimit']}/s sustained is ~{th['rateLimit'] * 2.63:.0f}M "
@@ -190,8 +191,8 @@ def main(argv: list[str]) -> int:
     # ------------------------------------------------------------ A3.7
     print("\nA3.7 — a stranger cannot make this API call anyone's API")
     th2 = CONFIG["throttle"]
-    check("throttling is the agreed 5/s with burst 10",
-          th2["rateLimit"] == 5 and th2["burstLimit"] == 10,
+    check("throttling is the agreed 5/s with burst 5",
+          th2["rateLimit"] == 5 and th2["burstLimit"] == 5,
           f"{th2['rateLimit']}/s, burst {th2['burstLimit']}, set before the "
           f"endpoint is reachable")
 
@@ -477,6 +478,13 @@ def deployed_checks() -> None:
         with lock:
             results.append(code)
 
+    if "--no-burst" in sys.argv:
+        # The burst test is deliberately skippable: it is the one check here
+        # that generates load against a public endpoint, and repeating it for
+        # convenience is the behaviour this checkpoint exists to discourage.
+        print("  [SKIP] burst test — --no-burst given; the bounded run was "
+              "performed once and recorded")
+        return
     with cf.ThreadPoolExecutor(max_workers=n) as pool:
         list(pool.map(burst, range(n)))
     codes = results
@@ -492,18 +500,14 @@ def deployed_checks() -> None:
           set(codes) <= {200, 429, 503},
           "every response is either correct or an explicit refusal; no "
           "partial or malformed prediction was served")
-    if unavailable:
-        limitation(
-            "a burst past 10 becomes 503, not 429",
-            f"{unavailable} of {n} simultaneous requests came back 503 Service "
-            f"Unavailable. The gateway admitted them, then Lambda refused: "
-            f"this account's ceiling is 10 CONCURRENT executions, and a burst "
-            f"of {CONFIG['throttle']['burstLimit']} is exactly that ceiling, "
-            f"so the overflow fails at the function instead of being shed "
-            f"cleanly at the gateway. Setting the burst to 5 would turn those "
-            f"503s into 429s. The burst of "
-            f"{CONFIG['throttle']['burstLimit']} is the owner's decision, so "
-            f"it stands and is recorded rather than quietly changed")
+    limitation(
+        "503s are reduced, not eliminated",
+        f"this run: {unavailable} of {n} simultaneous requests returned 503. "
+        f"Gateway throttling is best-effort and distributed, and a slow "
+        f"invocation still holds a concurrency slot, so a burst of "
+        f"{CONFIG['throttle']['burstLimit']} under a ceiling of 10 concurrent "
+        f"executions lowers the odds without removing them. No claim is made "
+        f"that 503 cannot happen")
     limitation(
         "a 429 is still a request AWS received",
         "the pricing is per call received and the documentation does not "

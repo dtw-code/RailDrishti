@@ -22,15 +22,18 @@
   ],
   "throttle": {
     "rateLimit": 5,
-    "burstLimit": 10,
+    "burstLimit": 5,
     "_comment": [
-      "5 requests/second, burst 10, as proposed and retained by the owner.",
-      "Explicit, as the guardrails require, and set before the endpoint is",
-      "publicly reachable. It bounds the RATE and nothing else: 5/s sustained",
-      "is ~13M requests a month, and a throttle is not a spending cap any more",
-      "than a budget alert is. The burst of 10 matches the account's ceiling of",
-      "10 concurrent executions, so the gateway cannot queue work the function",
-      "has no capacity to take."
+      "5 requests/second sustained, burst 5.",
+      "The burst came down from 10 because a burst of 10 was exactly this",
+      "account's ceiling of 10 CONCURRENT Lambda executions: the gateway",
+      "admitted the overflow and the function refused it, so callers saw 503",
+      "rather than a clean 429. A burst of 5 leaves headroom under that",
+      "ceiling. It does NOT eliminate 503s -- gateway throttling is",
+      "best-effort, it is distributed, and a slow invocation still occupies a",
+      "concurrency slot.",
+      "It bounds the RATE and nothing else: a throttle is not a spending cap,",
+      "and on this account every request draws real credit."
     ]
   },
   "cors": {
