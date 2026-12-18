@@ -871,3 +871,99 @@ Three options, none taken without your say-so:
    documented as corridor-origin-only.
 3. **Restrict v2's candidate list** to trains whose origin stop is the search
    origin, which removes the wrong rows without changing any surviving number.
+
+---
+
+## 11. U2b — the boarding-station anchor: one explicit exception to the v2 freeze
+
+Approved 18 Dec 2026 as Option 1. `scripts/31_rebuild_timetable.py`: **6 checks
+green**, impact measured in `data/u2b_impact.json`. Regression suite green, 7 of
+7. U1 re-verified (35 checks), U2 re-run (48 checks). Local only; no AWS change.
+
+### The defect
+
+Both surfaces re-dated a recorded run by the day offset between its `start_date`
+and its scheduled arrival. **`start_date` is the date the train left its own
+origin, which is not the date the passenger boards.** For any train joined
+mid-route the two differ by whole days, and the offset was added on top of the
+requested journey date — so the arrival landed one or two days after the
+passenger intended to travel, the slack went deeply negative, and Tier 1 was
+asked, correctly, about a deadline that had already passed.
+
+The clearest case: **20503 and 20505**, the Dibrugarh–New Delhi Rajdhanis, call
+at Lucknow at stops 23 and 25 — two days after their own start date — while the
+Lucknow→Delhi leg is **7 h 43 m**. The old arithmetic returned a confident
+"Don't take" for a train that does the leg before lunch. The A5 report saw the
+symptom ("the Rajdhanis at 13:38 two days later") and recorded it as a
+chart-scaling quirk; it was a wrong number on a public endpoint.
+
+### The correction
+
+`gatetime/schedule.py` is now the single definition, used by both the frozen v2
+`/search` and the new `/recommend`, because the defect came from having the
+arithmetic in one place and the assumption in another. The `start_date` offset
+is **not used at all**. The leg is anchored on the scheduled departure from the
+**passenger's own boarding station**, moved to the requested journey date, and
+the arrival is that plus the leg's own duration:
+
+```
+departure = journey_date + time_of_day(sched_departure_at_boarding_station)
+arrival   = departure + (sched_arrival − sched_departure)
+```
+
+The duration is invariant, so a genuinely overnight leg still lands on the next
+day and a genuinely multi-day leg still lands days out — those days now come
+from the journey rather than from where the train happened to start. A boarding
+stop that records no scheduled departure falls back to the arrival and says so
+(`rebase_note: "arrival_anchored_no_scheduled_departure"`), rather than
+silently anchoring on the worse value.
+
+`timetable.parquet` now carries `sched_departure`. An artefact without it is
+**refused at cold start** with the rebuild command named, rather than served:
+the alternative is a function that quietly returns a wrong arrival for every
+mid-route train. **Deploy order at U4 therefore matters — artefacts first, then
+code.** The previous artefact is kept at `timetable.pre-u2b.parquet` as a
+verified rollback target.
+
+### Measured impact — the regression expectations
+
+59 (train, origin, destination) rows in the corridor timetable, journey date
+2026-12-20, deadline 18:00 IST:
+
+| | rows |
+| --- | --- |
+| **unchanged, bit-identical** in slack, `p_miss` and verdict | **25** |
+| **corrected** | **34** — 29 by exactly −24 h, 5 by exactly −48 h |
+| of which the verdict changes | 20: fifteen "Don't take" → **Safe**, five → **Risky** |
+
+Every corrected row is a train whose boarding stop is not its origin, and every
+correction moves the arrival **earlier** — which is precisely what dropping a
+spurious whole-day offset does. Asserted, not assumed:
+
+- unaffected trains are bit-identical in slack, `p_miss` and verdict;
+- **no train is removed** — 59 rows in, 59 out; the fix corrects rows rather
+  than filtering the inconvenient ones away;
+- every leg now has a plausible duration (**385–750 min**, against arrivals that
+  were previously up to two days out);
+- overnight journeys still land on the following day — **25 of 59** arrive after
+  the boarding date, because they genuinely do;
+- the vectorised rebasing equals the row-by-row `rebase_leg` on 40 rows, so the
+  two surfaces cannot drift apart again.
+
+### What was *not* touched
+
+`tier1.py` and `tier2.py` are unmodified, asserted against `HEAD` by the U2
+checkpoint. The engines are asked the same questions by the same code; only the
+**arrival time a question is asked about** is corrected. No distribution, no
+smoothing, no cutoff and no verdict threshold changed. The verdict movements
+above are the engines answering a corrected question, not a changed engine.
+
+### The freeze exception, recorded
+
+The v2 contract remains frozen in **shape**: routes, field names,
+`contract_version: "2.0"`, the NaN→null rule and the shared-context structure
+are untouched, and `/search`, `/reassess`, `/replay` and `/health` all answer
+200. The exception is to the *numeric* byte-identical assertion, for the 34 rows
+above and only those. It is recorded here, measured in `data/u2b_impact.json`,
+and bounded by the first expectation in the table — any other row changing is a
+regression.

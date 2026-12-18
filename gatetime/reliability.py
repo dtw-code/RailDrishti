@@ -37,6 +37,7 @@ import pandas as pd
 
 from . import recent as recentmod
 from . import tier1
+from .schedule import rebase_leg
 
 # How many of the trips considered must have met the deadline before a train is
 # recommendable. 3 of 4 with the default window. Not tuned: it is the "clear
@@ -55,48 +56,6 @@ ALTERNATIVE_WINDOW_MIN = 30
 def _median(values) -> float | None:
     vals = [v for v in values if v is not None and not pd.isna(v)]
     return None if not vals else round(float(np.median(vals)), 1)
-
-
-def rebase_leg(sched_departure, sched_arrival, journey_date: dt.date):
-    """Put this leg on the date the traveller is BOARDING, and return both ends.
-
-    **Anchored on the departure from the traveller's own station, not on
-    `start_date`.** `start_date` is the date the train left *its* origin, which
-    for a train boarded mid-route can be days earlier: 20503 and 20505, the
-    Dibrugarh–New Delhi Rajdhanis, reach Lucknow at stop 23 and 25 — **two days
-    after their own start date** — and the Lucknow→Delhi leg itself is 7.7
-    hours. Rebasing a `start_date` offset onto the journey date therefore
-    produced an arrival two days after the traveller asked to travel, a
-    negative slack of 26 hours, and a confident "Don't take" for a train that
-    does the leg before lunch.
-
-    So the offset is not used at all. The departure from the origin station is
-    moved to the journey date, and the arrival is that plus the leg's own
-    duration — which is invariant and carries any genuine overnight structure
-    with it.
-
-    Where a leg has no scheduled departure (a traveller boarding at a stop that
-    only records an arrival), the arrival is anchored instead and the caller is
-    told, because then there is nothing better to anchor on.
-    """
-    sa = pd.Timestamp(sched_arrival)
-    tz = sa.tz
-    sa_naive = sa.tz_localize(None) if tz is not None else sa
-
-    if sched_departure is None or pd.isna(sched_departure):
-        rebased_arr = pd.Timestamp(journey_date) + (sa_naive - sa_naive.normalize())
-        out_arr = rebased_arr.tz_localize(tz) if tz is not None else rebased_arr
-        return None, out_arr, "arrival_anchored_no_scheduled_departure"
-
-    sd = pd.Timestamp(sched_departure)
-    sd_naive = sd.tz_localize(None) if sd.tz is not None else sd
-    duration = sa_naive - sd_naive
-    rebased_dep = pd.Timestamp(journey_date) + (sd_naive - sd_naive.normalize())
-    rebased_arr = rebased_dep + duration
-    if tz is not None:
-        rebased_dep = rebased_dep.tz_localize(tz)
-        rebased_arr = rebased_arr.tz_localize(tz)
-    return rebased_dep, rebased_arr, None
 
 
 # --------------------------------------------------------------------------

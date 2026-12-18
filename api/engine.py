@@ -26,7 +26,7 @@ from typing import Any
 
 import pandas as pd
 
-from gatetime import config, raildata, tier1, tier2
+from gatetime import config, raildata, schedule, tier1, tier2
 
 from . import artefacts
 
@@ -49,8 +49,13 @@ _state: dict[str, Any] = {}
 # the cold start. Neither of these is a distribution: they are lookup tables,
 # and they are built here, once, by the same code in both load paths.
 
+# `sched_departure` is the boarding station's own departure, and it is what a
+# leg is anchored on. It was absent from the first artefact, which is why
+# `candidates` fell back to a `start_date` day offset and mis-dated every train
+# boarded mid-route (gatetime/schedule.py records the defect). An artefact
+# without it is refused at load rather than served.
 TIMETABLE_COLUMNS = ["train_number", "dest_code", "origin_code",
-                     "sched_arrival", "start_date"]
+                     "sched_departure", "sched_arrival", "start_date"]
 REPLAY_COLUMNS = ["start_date", "origin_code", "dest_code", "train_number",
                   "target_delay_min"]
 
@@ -90,6 +95,14 @@ def _load_precomputed() -> dict:
     t2 = tier2.from_precomputed(d / "remaining_distributions.parquet",
                                 as_of=AS_OF)
     timetable = pd.read_parquet(d / "timetable.parquet")
+    # Fail at COLD START, not per request: an artefact predating the boarding
+    # anchor would otherwise serve a wrong arrival for every mid-route train,
+    # quietly. Deploy order therefore matters -- artefacts before code.
+    if "sched_departure" not in timetable.columns:
+        raise RuntimeError(
+            "timetable.parquet predates the boarding-station anchor (it has no "
+            "`sched_departure`). Rebuild and upload it before this code: "
+            "py -3.11 scripts\\31_rebuild_timetable.py")
     replay = pd.read_parquet(d / "replay.parquet")
     return {
         "mode": "precomputed",
@@ -157,18 +170,11 @@ def candidates(origin: str, dest: str, journey_date: date) -> pd.DataFrame:
                 & (tt["dest_code"] == dest)].copy()
     if latest.empty:
         return latest
-    # Re-date the scheduled arrival onto the requested journey date.
-    # start_date is tz-naive and sched_arrival is tz-aware, so the day offset
-    # is computed on tz-naive values and the timezone is reapplied after.
-    sa = pd.to_datetime(latest["sched_arrival"])
-    tz = sa.dt.tz
-    sa_naive = sa.dt.tz_localize(None) if tz is not None else sa
-    sd = pd.to_datetime(latest["start_date"])
-    sd_naive = sd.dt.tz_localize(None) if sd.dt.tz is not None else sd
-    offset = (sa_naive.dt.normalize() - sd_naive.dt.normalize()).dt.days
-    time_of_day = sa_naive - sa_naive.dt.normalize()
-    rebased = (pd.Timestamp(journey_date)
-               + pd.to_timedelta(offset, unit="D") + time_of_day)
-    latest["sched_arrival"] = (rebased.dt.tz_localize(tz) if tz is not None
-                               else rebased)
+    # Anchored on the BOARDING station's scheduled departure, then plus the
+    # leg's own duration. The previous version re-dated by the day offset
+    # between `start_date` and the arrival, which is the train's own history and
+    # not the passenger's journey: see gatetime/schedule.py for the defect and
+    # the Rajdhani case that exposed it. Overnight and multi-day legs are
+    # carried by the duration, so none of them is lost.
+    latest = schedule.rebase_frame(latest, journey_date)
     return latest[TIMETABLE_COLUMNS].reset_index(drop=True)
