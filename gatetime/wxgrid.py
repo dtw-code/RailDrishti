@@ -230,6 +230,18 @@ class Grid:
         self._cells[cell] = built
         return built
 
+    def frame_for(self, cells: list[str]) -> pd.DataFrame:
+        """The raw hourly rows for these cells, for the warning adapters.
+
+        The adapters take a frame, not a record, because they aggregate over a
+        window; this hands them one assembled from the same row ranges `at`
+        uses, so a warning and a per-stop reading cannot disagree.
+        """
+        spans = [self._ranges[c] for c in cells if c in self._ranges]
+        if not spans:
+            return self._frame.iloc[0:0]
+        return pd.concat([self._frame.iloc[lo:hi] for lo, hi in spans])
+
     def at(self, lat: float, lon: float, when) -> dict | None:
         """The reading for the hour a train passed a point, or None."""
         if lat is None or lon is None or when is None or pd.isna(when):

@@ -35,6 +35,7 @@ import datetime as dt
 import numpy as np
 import pandas as pd
 
+from . import config
 from . import recent as recentmod
 from . import tier1
 from .schedule import rebase_leg
@@ -44,6 +45,15 @@ from .schedule import rebase_leg
 # majority of a small sample" bar, chosen before looking at any outcome, and it
 # is reported with every response so a reader can disagree with it.
 MIN_MET = 3
+
+# How a train with fewer than `n` completed trips in the window is handled.
+# Settled at U3: a thin record is reported as thin and kept in the list, never
+# padded, never scored as if the missing trips had been failures, and never
+# hidden. Only the recommendation itself requires MIN_MET completed trips.
+STATUS_COMPLETE = "complete_recent_record"
+STATUS_PARTIAL = "partial_recent_record"
+STATUS_THIN = "thin_recent_record"
+STATUS_NONE = "no_recent_record"
 
 TRIPS_DEFAULT = 4
 
@@ -108,7 +118,31 @@ def recent_block(runs: pd.DataFrame, slack_min: float,
              for t in taken.itertuples()]
 
     considered = len(taken)
+    if considered == 0:
+        status = STATUS_NONE
+        why = ("no completed trip of this train is in the index window, so "
+               "there is nothing recent to report")
+    elif considered < MIN_MET:
+        status = STATUS_THIN
+        why = (f"only {considered} completed trip"
+               f"{'s' if considered != 1 else ''} of this train are in the "
+               f"window — too few to recommend on, so the counts below are "
+               f"shown for information")
+    elif considered < n:
+        status = STATUS_PARTIAL
+        why = None
+    else:
+        status = STATUS_COMPLETE
+        why = None
+
     return {
+        "data_status": status,
+        # The gate is stated in the response, not left to the reader to infer
+        # from a count. A train is recommendable only on at least MIN_MET
+        # completed trips; everything else is still listed, with its own
+        # numbers, in the search results.
+        "recommendable": bool(considered >= MIN_MET),
+        "data_note": why,
         "trips_considered": considered,
         "trips_requested": int(n),
         "met_deadline": int(sum(met)),
@@ -128,6 +162,12 @@ def recent_block(runs: pd.DataFrame, slack_min: float,
         "runs_searched": int(len(r)),
         "basis": ("the most recent COMPLETED trips, not the last "
                   f"{n} calendar days"),
+        "window_days": int(config.RECENT_DAYS),
+        "window_note": (
+            f"the index retains {config.RECENT_DAYS} collection days, so a "
+            f"service running less often than about every "
+            f"{config.RECENT_DAYS / TRIPS_DEFAULT:.1f} days cannot reach "
+            f"{TRIPS_DEFAULT} completed trips in it"),
     }
 
 
@@ -283,12 +323,23 @@ def assess(stops: pd.DataFrame, origin: str, dest: str,
             f"trips considered, recommend the one with the largest median "
             f"buffer. No weighting and no composite score.")
     if pick is None:
+        thin = [t["train_number"] for t in out
+                if not t["recent"]["recommendable"]]
         recommendation = {
             "train_number": None,
             "rule": rule,
-            "reason": (f"No train met this deadline on at least {MIN_MET} of "
-                       f"its recent completed trips, so none is recommended. "
-                       f"The list below is ordered by recent performance."),
+            # Two very different situations read the same in a bare "none
+            # recommended": every train performed badly, or no train has
+            # enough record to judge. The traveller needs to know which.
+            "reason": (
+                f"No train met this deadline on at least {MIN_MET} of its "
+                f"recent completed trips, so none is recommended. "
+                + (f"{len(thin)} of {len(out)} eligible trains have fewer "
+                   f"than {MIN_MET} completed trips in the window, which is a "
+                   f"gap in the record rather than a poor result. "
+                   if thin else "")
+                + "The list below is ordered by recent performance."),
+            "insufficient_record": thin,
         }
     else:
         # Alternatives are judged by ARRIVAL TIME, not by a margin in the

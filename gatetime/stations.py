@@ -188,6 +188,11 @@ class StationMaster:
             if lat is not None and lon is not None and pd.notna(lat) and pd.notna(lon):
                 self._coord[code] = (float(lat), float(lon))
 
+    @property
+    def n_unlocated(self) -> int:
+        """How many codes no source could place. Reported, not hidden."""
+        return self.n - len(self._coord)
+
     def __contains__(self, code: str) -> bool:
         return str(code).strip().upper() in self._name
 

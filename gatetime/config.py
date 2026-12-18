@@ -162,3 +162,9 @@ WX_BATCH = 25
 # pricing FAQ uses as its call-counting boundary.
 WX_PAST_DAYS = 7
 WX_FORECAST_DAYS = 7
+
+# Precipitation at or above this, in an hour, is worth a warning. A threshold
+# for DISPLAY only: no precipitation figure has a validated effect on delay at
+# any horizon, so this changes what a traveller is told and never what they are
+# told the risk is.
+HEAVY_RAIN_MM = 4.0

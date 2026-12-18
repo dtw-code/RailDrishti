@@ -16,7 +16,15 @@
     "_comment": "Auto-build off: a manual-deploy app has nothing to build, and leaving it on invites a build the plan did not justify."
   },
   "source": "web/",
-  "files": ["index.html", "styles.css", "app.js", "query.js", "config.js"],
+  "files": [
+    "index.html",
+    "styles.css",
+    "app.js",
+    "query.js",
+    "config.js",
+    "v3.js",
+    "views.js"
+  ],
   "customRules": [
     {
       "source": "/<*>",
@@ -29,9 +37,18 @@
     {
       "pattern": "**",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "Referrer-Policy", "value": "no-referrer" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
       ],
       "_comment": [
         "A static page with no cookies and no auth needs little, but a public",

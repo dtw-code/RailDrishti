@@ -15,9 +15,18 @@
 
   <header class="masthead">
     <h1>GateTime</h1>
-    <p class="standfirst">You have somewhere to be in Delhi. This says which
-      train gets you there, and how often each one has not.</p>
+    <p class="standfirst">You have somewhere to be. This says which train gets
+      you there, how often each one has not, and where the time went.</p>
+    <p class="coverage" id="coverage-line"></p>
   </header>
+
+  <nav class="tabs" role="tablist" aria-label="What to look at">
+    <button type="button" data-tab="assess" role="tab" aria-selected="true">Deadline risk</button>
+    <button type="button" data-tab="recommend" role="tab" aria-selected="false">Recent performance</button>
+    <button type="button" data-tab="report" role="tab" aria-selected="false">Train report</button>
+  </nav>
+
+  <div data-panel="assess">
 
   <form class="chart-head" id="form" novalidate>
     <div class="field">
@@ -57,6 +66,69 @@
     <ul id="warnings" class="warnings"></ul>
   </section>
 
+  </div><!-- /assess -->
+
+  <div data-panel="recommend" hidden>
+    <p class="panel-lead">Which of today’s trains has actually been making
+      this deadline. Recent journeys and long-term history are shown side by
+      side and never combined.</p>
+
+    <form class="chart-head" id="rec-form" novalidate>
+      <div class="field">
+        <label for="rec-from">Leaving from</label>
+        <input type="text" id="rec-from" value="LKO" maxlength="8"
+               autocapitalize="characters" spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="rec-to">Arriving at</label>
+        <input type="text" id="rec-to" value="NDLS" maxlength="8"
+               autocapitalize="characters" spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="rec-date">Travelling on</label>
+        <input type="date" id="rec-date" required>
+      </div>
+      <div class="field">
+        <label for="rec-time">Be there by (IST)</label>
+        <input type="time" id="rec-time" value="12:00" required>
+      </div>
+      <div class="field">
+        <label for="rec-lastmile">Station to door, minutes</label>
+        <input type="number" id="rec-lastmile" value="45" min="0" max="600" step="5">
+      </div>
+      <button type="submit">Check recent trips</button>
+    </form>
+
+    <section id="rec-status" class="status" role="status" aria-live="polite"></section>
+    <section id="rec-out" class="rec-out" hidden></section>
+  </div>
+
+  <div data-panel="report" hidden>
+    <p class="panel-lead">Where a train lost time, and where it made some back.
+      Conditions at each station are shown beside the delays as context —
+      they are not offered as the cause.</p>
+
+    <form class="chart-head" id="perf-form" novalidate>
+      <div class="field">
+        <label for="perf-train">Train number</label>
+        <input type="text" id="perf-train" value="12229" maxlength="8"
+               inputmode="numeric" spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="perf-days">Journeys to show</label>
+        <input type="number" id="perf-days" value="3" min="1" max="7" step="1">
+      </div>
+      <div class="field">
+        <label for="perf-forecast-date">Also forecast for</label>
+        <input type="date" id="perf-forecast-date">
+      </div>
+      <button type="submit">Show its journeys</button>
+    </form>
+
+    <section id="perf-status" class="status" role="status" aria-live="polite"></section>
+    <section id="perf-out" class="perf-out" hidden></section>
+  </div>
+
   <footer class="colophon">
     <p id="provenance"></p>
     <p>Risk comes from recorded arrivals on this corridor, not from a forecast
@@ -66,6 +138,8 @@
 </main>
 <script src="config.js"></script>
 <script src="query.js"></script>
+<script src="v3.js"></script>
 <script src="app.js"></script>
+<script src="views.js"></script>
 </body>
 </html>

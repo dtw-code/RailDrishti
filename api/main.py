@@ -23,6 +23,7 @@ from gatetime import cachestore, config, context as ctxmod, tier1, tier2
 from gatetime import warnings as W
 
 from . import engine
+from . import v3
 
 app = FastAPI(title="GateTime", version=engine.CONTRACT_VERSION,
               description="Train delay risk against a personal deadline.")
@@ -44,6 +45,12 @@ app.add_middleware(
 # and the byte-identical comparison had to exclude the cache block entirely.
 # GATETIME_CACHE_TABLE picks DynamoDB; absent, this is in-process.
 CACHE = cachestore.build()
+
+
+# Contract v3 routes, mounted beside the frozen v2 ones. They declare their own
+# contract_version in every response, so a v2 client reading "2.0" from
+# /search is unaffected by their presence. See api/v3.py.
+app.include_router(v3.router)
 
 
 # --------------------------------------------------------------------------

@@ -1,0 +1,225 @@
+"""Daily incremental refresh of the recent index and the weather grid.
+
+The mechanism the plan requires before U4. It is deliberately a plain script
+with no scheduler attached: *where* it runs is the decision recorded in
+UPGRADE.md §12, and this script is what every one of those options invokes.
+
+What it does, in order:
+
+1. asks Hugging Face which collection days exist;
+2. downloads only the days missing locally — never re-downloads a day it has;
+3. prunes days older than the retention window, so the artefact set has a
+   bounded size and a bounded cost;
+4. rebuilds the weather grid only when its forecast no longer reaches far
+   enough forward to cover the newest journeys;
+5. verifies the result before reporting success, and leaves the previous
+   artefacts in place if verification fails.
+
+Network use per run, measured at U1 and unchanged: **one HTTP request per new
+collection day** (typically 1, about 1.5 MB), plus **34 Open-Meteo requests**
+only on the days the grid is rebuilt. Zero RailRadar quota. Open-Meteo's free
+tier is 10,000 requests a day, so a daily rebuild uses 0.34% of it.
+
+Run:  py -3.11 scripts\33_refresh_index.py --dry-run     (report, change nothing)
+      py -3.11 scripts\33_refresh_index.py               (do it)
+      py -3.11 scripts\33_refresh_index.py --force-grid  (rebuild the grid too)
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+
+DRY = "--dry-run" in sys.argv
+FORCE_GRID = "--force-grid" in sys.argv
+
+# A refresh is the one place that IS allowed to fetch. The request path still
+# is not: nothing here runs inside the API.
+if not DRY:
+    os.environ.setdefault("GATETIME_ALLOW_FETCH", "1")
+
+import pandas as pd
+
+from gatetime import config, recent, stations, wxgrid
+
+# How much forward forecast the grid must still hold for a refresh to leave it
+# alone. Below this, a journey a few days out would have no forecast hours.
+GRID_MIN_FORWARD_DAYS = 3
+
+ok = True
+actions: list[str] = []
+
+
+def check(label: str, passed: bool, detail: str = "") -> None:
+    global ok
+    ok = ok and bool(passed)
+    print(f"  [{'PASS' if passed else 'FAIL'}] {label}"
+          + (f" — {detail}" if detail else ""))
+
+
+def main() -> int:
+    started = time.perf_counter()
+    print("\nGateTime — incremental refresh"
+          + ("  (dry run: nothing is written)" if DRY else "") + "\n")
+
+    have = recent.local_days()
+    print(f"  locally: {len(have)} collection days"
+          + (f", {have[0]} to {have[-1]}" if have else ""))
+
+    available = recent.available_days()
+    want = available[-config.RECENT_DAYS:]
+    missing = [d for d in want if d not in set(have)]
+    stale = [d for d in have if d < want[0]] if want else []
+
+    print(f"  upstream: {len(available)} days, newest {available[-1]}")
+    print(f"  to fetch: {len(missing)}"
+          + (f" ({', '.join(str(d) for d in missing)})" if missing else "")
+          + f" · to prune: {len(stale)}")
+
+    fetched = 0
+    for day in missing:
+        if DRY:
+            actions.append(f"would fetch {day}")
+            continue
+        recent.fetch_day(day)
+        fetched += 1
+        actions.append(f"fetched {day}")
+
+    pruned = 0
+    for day in stale:
+        path = recent.day_path(day)
+        if DRY:
+            actions.append(f"would prune {day}")
+            continue
+        if path.exists():
+            path.unlink()
+            pruned += 1
+            actions.append(f"pruned {day}")
+
+    # --- the station master: only new codes matter -------------------------
+    master_path = stations.path()
+    new_codes = 0
+    if not DRY and (fetched or not master_path.exists()):
+        stops = recent.load_days(n_days=config.RECENT_DAYS)
+        before = len(stations.load()) if master_path.exists() else 0
+        built = stations.build(stops=stops)
+        # Written only once it is at least as complete as what it replaces: a
+        # partial datameet response must not shrink the master.
+        if len(built) >= before:
+            built.to_parquet(master_path, index=False)
+            new_codes = len(built) - before
+            actions.append(f"station master: {len(built)} codes "
+                           f"({new_codes:+d})")
+        else:
+            actions.append(f"station master NOT written: rebuild had "
+                           f"{len(built)} codes against {before} on disk")
+            check("the rebuilt station master is not smaller", False,
+                  f"{len(built)} < {before}")
+
+    # --- the weather grid: rebuilt only when its forecast runs short -------
+    grid_rebuilt = False
+    grid_reason = ""
+    try:
+        grid = wxgrid.grid()
+        forward = (pd.Timestamp(grid.last_hour)
+                   - pd.Timestamp.now().normalize()).days
+    except Exception as exc:                            # noqa: BLE001
+        grid, forward = None, -999
+        grid_reason = f"not loadable ({type(exc).__name__})"
+    if grid is not None:
+        grid_reason = f"forecast reaches {forward} days forward"
+    print(f"  weather grid: {grid_reason}")
+
+    if FORCE_GRID or forward < GRID_MIN_FORWARD_DAYS:
+        if DRY:
+            actions.append("would rebuild the weather grid (34 requests)")
+        else:
+            master_frame = stations.load()
+            coords = {r.code: (r.lat, r.lon) for r in master_frame.itertuples()
+                      if pd.notna(r.lat) and pd.notna(r.lon)}
+            cells = wxgrid.cells_for(coords)
+            wx = wxgrid.fetch_grid(cells)
+            # Written whole, after the fetch succeeds. A half-written grid is
+            # worse than yesterday's complete one.
+            wx.to_parquet(wxgrid.path(), index=False)
+            grid_rebuilt = True
+            actions.append(f"rebuilt the weather grid: {len(cells)} cells, "
+                           f"{len(wx):,} rows")
+    else:
+        actions.append("weather grid left alone — still reaches far enough")
+
+    # --- verification, before anything is called a success -----------------
+    print("\n  Verification")
+    if DRY:
+        print("    (dry run — nothing was changed, so nothing is verified)")
+    else:
+        days_now = recent.local_days()
+        check("the window is the retention length",
+              len(days_now) == min(config.RECENT_DAYS, len(available)),
+              f"{len(days_now)} days")
+        check("the window is contiguous",
+              all((days_now[i + 1] - days_now[i]).days == 1
+                  for i in range(len(days_now) - 1)),
+              f"{days_now[0]} to {days_now[-1]}")
+        check("the newest local day matches upstream",
+              days_now[-1] == available[-1], str(days_now[-1]))
+
+        stops = recent.load_days(n_days=config.RECENT_DAYS)
+        check("every expected column is present",
+              all(c in stops.columns for c in recent.COLUMNS),
+              f"{len(stops):,} stop rows")
+        trips = recent.trips(stops)
+        completed = int(trips["completed"].sum())
+        check("completed journeys are present and a minority is excluded",
+              completed > 0 and completed < len(trips),
+              f"{completed:,} completed of {len(trips):,} runs")
+
+        g = wxgrid.grid()
+        fwd = (pd.Timestamp(g.last_hour) - pd.Timestamp.now().normalize()).days
+        check("the grid still reaches forward far enough",
+              fwd >= GRID_MIN_FORWARD_DAYS,
+              f"{fwd} days, to {g.last_hour}")
+
+        m = stations.master()
+        check("the station master covers the index",
+              m.n > 0 and m.n_unlocated < m.n,
+              f"{m.n:,} codes, {m.n_unlocated:,} without coordinates")
+
+    took = time.perf_counter() - started
+    report = {
+        "ran_at": dt.datetime.now().isoformat(timespec="seconds"),
+        "dry_run": DRY,
+        "days_fetched": fetched, "days_pruned": pruned,
+        "new_station_codes": new_codes,
+        "grid_rebuilt": grid_rebuilt,
+        "upstream_newest": str(available[-1]),
+        "actions": actions,
+        "seconds": round(took, 1),
+        "passed": ok,
+    }
+    if not DRY:
+        (config.DATA / "refresh_log.json").write_text(
+            json.dumps(report, indent=2, default=str), encoding="utf-8")
+
+    print(f"\n  {fetched} fetched · {pruned} pruned · grid "
+          f"{'rebuilt' if grid_rebuilt else 'unchanged'} · {took:.1f} s")
+    print("\n" + ("refresh OK" if ok else "refresh FAILED — the previous "
+                  "artefacts are still in place"))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

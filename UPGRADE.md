@@ -967,3 +967,160 @@ are untouched, and `/search`, `/reassess`, `/replay` and `/health` all answer
 above and only those. It is recorded here, measured in `data/u2b_impact.json`,
 and bounded by the first expectation in the table — any other row changing is a
 regression.
+
+---
+
+## 12. U3 result — the API surface, the frontend and the refresh (18 Dec 2026)
+
+`scripts/32_checkpoint_U3.py`: **61 checks green, zero failures, 1 stated
+limitation.** Regression suite green (`00`, `11`–`16`, plus `24` for the
+frontend and `30` for U2). Local only, run with `GATETIME_OFFLINE=1`. **No AWS
+modification of any kind.**
+
+### The routes
+
+Five new routes, mounted beside the frozen v2 ones in the same application.
+They declare `contract_version: "3.0"`; `/search`, `/reassess`, `/replay` and
+`/health` still declare `"2.0"` and are asserted byte-identical between warm
+calls. The two envelopes share no shape, so a v2 client reading `"2.0"` can
+never be handed a v3 body.
+
+| route | feature | what it answers |
+| --- | --- | --- |
+| `GET /trains/{n}/performance?days=` | 1 | the last 1–7 journeys, decomposed stop by stop, with weather at each passage hour |
+| `GET /recommend?from&to&date&deadline&last_mile_min&trips` | 2 + 4 | every eligible direct train, recent and historical evidence side by side |
+| `GET /forecast?train&date` | 3 | the forecast along the route at expected passage times |
+| `GET /stations?q&limit` | 5 | the nationwide station master |
+| `GET /coverage` | — | what these routes can and cannot answer, stated rather than inferred |
+
+The request path still makes **no outbound call**: asserted by running the
+checkpoint with fetching refused and every route still answering 200, and by a
+source check that the serving module contains no HTTP client call. The A3
+property is intact and no new AWS resource type is needed.
+
+Narrow loading, not whole-index loading: `recent.load_for_pair` and
+`recent.load_for_train` push the predicate into the Parquet reader. A **true
+cold start — interpreter import plus the first request — is 1.52 s**, of which
+1.05 s is import; every warm route is **4–204 ms**.
+
+### Trains with fewer than four completed trips — the settled rule
+
+The brief asks for the four most recent *completed* trips. A service that runs
+less often than about every 2.5 days cannot reach four in a 10-day window, and
+a cancellation removes one. The rule, now shipped in every response as
+`thin_record_policy`:
+
+| completed trips in window | `data_status` | listed? | numbers shown? | recommendable? |
+| --- | --- | --- | --- | --- |
+| 4 (or `trips` requested) | `complete_recent_record` | yes | yes | yes |
+| 3 | `partial_recent_record` | yes | yes | yes, and the count is in the reason |
+| 1–2 | `thin_recent_record` | yes | yes, marked thin | **no** |
+| 0 | `no_recent_record` | yes | none; "no completed trips" | **no** |
+
+Three things this rule deliberately does **not** do: it never pads a short
+record, never counts a missing trip as a failure, and never hides a train.
+Every train stays in the list with its own counts, and only the *recommendation*
+requires three completed trips. On the test pair that is 8 complete, 1 partial,
+1 with no record. When nothing can be recommended, the reason now distinguishes
+the two cases that read identically otherwise — every train performed badly, or
+no train has enough record to judge — and names the trains in the second.
+
+The window itself is reported per train (`window_days`, `window_note`), so the
+limit is visible rather than inferred. Lengthening it is a one-line config
+change with a linear cost in artefact size: 10 days is 17 MB.
+
+### Weather stays contextual, now proved at the API boundary
+
+The grid is mutated to 10 m visibility at every cell-hour and both new
+responses are compared: the performance report is identical once weather fields
+are stripped, and the recommendation is identical outright, because no weather
+value reaches the recommender at all. The readings themselves demonstrably
+change (160 m → 10 m), so the test is not vacuous.
+
+Two fidelity corrections the checkpoint forced:
+
+1. **A cell warning names every station in that cell.** A 0.5° cell is ~55 km
+   across and a route's stops collapse into two or three of them. Attributing a
+   cell's fog to one station would read as a station-level forecast the grid
+   cannot support, so a warning carries `stations_in_cell` and is labelled
+   `RMU-MB`.
+2. **A warning is scoped to the hours the train is inside that cell.** Asked
+   over the whole journey window, the adapter returned the worst hour anywhere
+   on the route and attached it to every cell — "fog at Bareilly at 07:00" for
+   a train that passed Bareilly at 01:42. Each cell is now asked only about its
+   own passage hours, ±30 minutes.
+
+### Coverage is nationwide
+
+9,923 stations searchable, 1,226 without coordinates and reported as such. A
+pair with no validated history at all (**HWH→NDLS, 5 trains**) returns full
+recent evidence while every historical block declines with
+`coverage: "outside_validated_history"` and `p_miss: null`. A performance report
+works for a train the Tier 1 engine has never seen (13031). **Missing history
+never blocks recent performance** — asserted, in both directions.
+
+### The frontend
+
+Three views in one page: the frozen **Deadline risk** view untouched (A5's
+assertions still pass, 55 checks), plus **Recent performance** and **Train
+report**. `web/v3.js` is the new client, loadable under node and tested there;
+`web/views.js` renders and computes nothing.
+
+- The recommendation card shows the two kinds of evidence in **two separate
+  boxes**, never averaged. No field named score, combined, weighted or
+  composite exists in the renderer — asserted on the source with comments
+  stripped first, because an assertion a comment can fail is an assertion about
+  prose.
+- The station-wise progression graph is inline SVG. **A stop with no reported
+  delay breaks the line** rather than being interpolated across — the same rule
+  the API keeps when it refuses to claim the accumulation identity across a gap
+  — and the station keeps its place on the axis marked `?`.
+- `observed_success_rate` is printed as the string the API sent. The renderer
+  contains no `parseFloat` or `parseInt`: a count stays a count.
+- Every probability is formatted by one helper in `v3.js`, so the renderer
+  holds no arithmetic on `p_miss` at all.
+- `aws/amplify/app.json` declares the two new files. A5 caught their absence
+  before any deployment could.
+
+### Stated limitation
+
+These are developer-machine seconds with a warm page cache. Lambda pulls the
+artefacts from S3 into `/tmp` on a cold container, so **U4 must re-measure
+there** rather than carry 1.52 s over.
+
+---
+
+## 13. The daily refresh — mechanism built, location still yours to choose
+
+`scripts/33_refresh_index.py` is the mechanism, and it is finished: asks
+upstream which collection days exist, downloads **only** the days it is missing,
+prunes beyond the retention window, rebuilds the weather grid **only** when its
+forecast no longer reaches 3 days forward, and verifies the result with 7
+assertions before reporting success — leaving the previous artefacts in place if
+verification fails. Run twice against an up-to-date index it fetches nothing
+(measured: 0 fetched, 0 pruned, grid unchanged, 2.9 s).
+
+Network per run: **one request per new collection day** (typically 1, ~1.5 MB),
+plus **34 Open-Meteo requests** only on days the grid is rebuilt — 0.34% of
+Open-Meteo's 10,000/day free tier. **Zero RailRadar quota.**
+
+What remains is *where it runs*. Four options, and what each costs:
+
+| | where | AWS cost | new AWS resource | drawback |
+| --- | --- | --- | --- | --- |
+| **A** | run it by hand, then upload artefacts | $0 | none | depends on somebody remembering |
+| **B** | **GitHub Actions, scheduled** | $0 (free for public repos) | an OIDC role scoped to the one S3 prefix | the workflow needs an AWS role to assume |
+| **C** | EventBridge Scheduler → a second, build-only Lambda | pennies | scheduler + function + egress | puts outbound fetching inside AWS, needs a much larger package, and `CLAUDE.md` forbids scheduled jobs the plan does not justify |
+| **D** | Windows Task Scheduler on this machine | $0 | none | tied to one machine being awake |
+
+**My recommendation is B**, with A as the fallback. It keeps the request path
+network-free, adds no compute resource, costs nothing, leaves an auditable run
+log, and the only AWS object it needs is a role that can write one S3 prefix —
+derived from the live policy, per the standing rule. **C is the option I would
+not take**: it moves fetching into the account for no benefit the other three
+lack, and the guardrails were written against exactly that.
+
+This is the decision to settle before U4, because U4's deploy order depends on
+it — and on one hard constraint U2b created: **artefacts must be uploaded
+before code**, since a `timetable.parquet` without `sched_departure` is refused
+at cold start rather than served.

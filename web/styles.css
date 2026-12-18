@@ -278,3 +278,303 @@ button[disabled] { background: var(--unlit); cursor: progress; }
   .call { grid-column: 2; grid-row: auto; text-align: left; }
   .detail, .ruler, .ruler-key { grid-column: 2; }
 }
+
+/* ==========================================================================
+   U3 — the two new views. Same reservation-chart stock: ruled rows, stamped
+   headings, numbers in a condensed face. Nothing here invents a colour for a
+   risk level; the two evidence boxes are deliberately plain, because showing
+   recent and historical side by side only works if neither looks louder.
+   ========================================================================== */
+
+.coverage {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 2px solid var(--ink);
+  margin: 1.2rem 0 0;
+}
+
+.tabs button {
+  appearance: none;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.tabs button[aria-selected="true"] {
+  background: var(--paper-2);
+  border-color: var(--ink);
+  color: var(--ink);
+  margin-bottom: -2px;
+  padding-bottom: calc(0.5rem + 2px);
+}
+
+.tabs button:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+
+.panel-lead {
+  margin: 1rem 0 0;
+  max-width: 44rem;
+  color: var(--ink-soft);
+}
+
+/* --- the pick ----------------------------------------------------------- */
+
+.pick {
+  border: 1px solid var(--ink);
+  border-left: 5px solid var(--go);
+  background: var(--paper-2);
+  padding: 0.9rem 1rem;
+  margin: 1.2rem 0;
+}
+
+.pick-label {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.pick-train {
+  margin: 0.2rem 0 0.4rem;
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.pick-reason { margin: 0; }
+.pick-alt, .pick-rule {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+/* --- one train's two kinds of evidence ---------------------------------- */
+
+.cards { list-style: none; margin: 0; padding: 0; }
+
+.card {
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--ink);
+  background: var(--paper-2);
+  padding: 0.8rem 1rem 1rem;
+  margin: 0 0 1rem;
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: 1fr 1fr;
+}
+
+.card[data-recommendable="no"] { opacity: 0.84; border-top-color: var(--rule); }
+
+.card-head {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.card-train {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.card-time { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+
+.evidence { min-width: 0; }
+
+.evidence h4 {
+  margin: 0 0 0.3rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.2rem;
+}
+
+.evidence-lead { margin: 0 0 0.4rem; font-weight: 500; }
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.1rem 0.6rem;
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.facts dt { color: var(--ink-soft); }
+.facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.thin, .excluded, .basis {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  margin: 0.45rem 0 0;
+}
+
+.thin { color: var(--stamp); }
+
+.disagree {
+  grid-column: 1 / -1;
+  border-top: 1px dashed var(--rule);
+  padding-top: 0.5rem;
+}
+
+.disagree p { margin: 0; }
+
+.card-actions { grid-column: 1 / -1; }
+
+.linkish {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--stamp);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* --- the retrospective report ------------------------------------------- */
+
+.journey {
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--ink);
+  background: var(--paper-2);
+  padding: 0.8rem 1rem 1rem;
+  margin: 1.2rem 0;
+}
+
+.journey[data-outcome]:not([data-outcome="completed"]) {
+  border-top-color: var(--stamp);
+}
+
+.journey-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.journey-head h3 {
+  margin: 0;
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-size: 1.05rem;
+}
+
+.outcome {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.2rem 0.8rem;
+  margin: 0.7rem 0 0;
+}
+
+.totals dt {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.totals dd {
+  margin: 0;
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0.8rem 0;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+}
+
+.axis-zero { stroke: var(--rule); stroke-width: 1; }
+.axis-label, .station-label, .dot-label, .gap-mark {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-size: 11px;
+  fill: var(--ink-soft);
+}
+.dot-label { fill: var(--ink); font-weight: 600; }
+.gap-mark { fill: var(--stamp); font-size: 13px; font-weight: 600; }
+.progress-line { fill: none; stroke: var(--stamp); stroke-width: 2; }
+.progress-dot { fill: var(--stamp); }
+
+.stops {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin-top: 0.6rem;
+}
+
+.stops th {
+  text-align: left;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--ink);
+  padding: 0.25rem 0.4rem;
+}
+
+.stops td {
+  border-bottom: 1px solid var(--rule);
+  padding: 0.3rem 0.4rem;
+  font-variant-numeric: tabular-nums;
+  vertical-align: top;
+}
+
+.stops .cond { font-variant-numeric: normal; }
+.stops .cond .basis { display: block; margin: 0; }
+
+.worst { margin: 0.5rem 0 0; font-size: 0.86rem; }
+
+.forecast {
+  border: 1px dashed var(--rule);
+  padding: 0.8rem 1rem;
+  margin: 1.2rem 0;
+}
+
+.forecast h3 {
+  margin: 0 0 0.5rem;
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-size: 1rem;
+}
+
+.warning-where {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-weight: 600;
+  margin-right: 0.4rem;
+}
+
+@media (max-width: 40rem) {
+  .card { grid-template-columns: 1fr; }
+  .tabs { flex-wrap: wrap; }
+  .stops { font-size: 0.78rem; }
+}
