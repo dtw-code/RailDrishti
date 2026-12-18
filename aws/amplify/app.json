@@ -1,0 +1,71 @@
+{
+  "_comment": [
+    "Amplify Hosting as A5 intends it, declared here so the checkpoint and the",
+    "deployment cannot disagree. Manual deploy: no Git provider is connected,",
+    "so nothing in this account can be triggered by a push to a repository.",
+    "There is no build step -- web/ is already the artefact -- so no build",
+    "compute is ever billed and no buildSpec is needed."
+  ],
+  "name": "gatetime-web",
+  "platform": "WEB",
+  "region": "ap-southeast-2",
+  "branch": {
+    "name": "main",
+    "stage": "PRODUCTION",
+    "enableAutoBuild": false,
+    "_comment": "Auto-build off: a manual-deploy app has nothing to build, and leaving it on invites a build the plan did not justify."
+  },
+  "source": "web/",
+  "files": ["index.html", "styles.css", "app.js", "query.js", "config.js"],
+  "customRules": [
+    {
+      "source": "/<*>",
+      "target": "/index.html",
+      "status": "404-200",
+      "_comment": "One page. Any other path serves it rather than Amplify's own 404 page."
+    }
+  ],
+  "customHeaders": [
+    {
+      "pattern": "**",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ],
+      "_comment": [
+        "A static page with no cookies and no auth needs little, but a public",
+        "URL with a judge's name on it should not be frameable, and the fonts",
+        "request should carry no referrer."
+      ]
+    }
+  ],
+  "api": {
+    "base": "https://kh1qigfraj.execute-api.ap-southeast-2.amazonaws.com",
+    "_comment": [
+      "Must equal DEPLOYED in web/config.js. The checkpoint asserts it: A5's",
+      "named failure mode is a bundle that points somewhere else, and the two",
+      "places this URL is written are exactly how that happens."
+    ]
+  },
+  "cors_origin_template": "https://main.<appId>.amplifyapp.com",
+  "_cors_comment": [
+    "The gateway owns CORS (A3). The Amplify origin is not knowable until the",
+    "app exists, so the deploy script reads the app's defaultDomain and adds",
+    "exactly that origin to the HTTP API, keeping the two Vite dev origins.",
+    "Never '*'."
+  ],
+  "cost": {
+    "expected_monthly_usd": 0.0,
+    "_comment": [
+      "Amplify Hosting free tier: 15 GB served and 5 GB stored per month for",
+      "12 months. This is ~30 KB of static files behind a demo. Build minutes",
+      "cannot be billed because there is no build. Not a spending cap: serving",
+      "scales with whatever traffic the public URL receives."
+    ]
+  },
+  "teardown": [
+    "aws amplify delete-app --app-id <appId> --region ap-southeast-2 --profile gatetime",
+    "aws apigatewayv2 update-api --api-id kh1qigfraj --cors-configuration AllowOrigins=http://localhost:5173,http://127.0.0.1:5173,AllowMethods=GET,OPTIONS,AllowHeaders=content-type,MaxAge=300 --region ap-southeast-2 --profile gatetime"
+  ]
+}

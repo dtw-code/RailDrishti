@@ -23,7 +23,12 @@ session. They are not defaults to be re-derived or relaxed.
    circumstances, and do not take any action whose effect is an upgrade.
 4. **Never use root credentials.** Never grant the coding agent unrestricted
    administrator permissions. Least privilege only.
-5. **No $1 automatic deny-budget.** $1 is an early-warning alert threshold
+5. **Derive every IAM change from the live policy**, never from a copy in
+   this repository — the two have drifted before, and a retyped policy silently
+   dropped permissions and denies. Assert the rebuilt document statement by
+   statement before applying it, and keep the previous version as a verified
+   rollback target.
+6. **No $1 automatic deny-budget.** $1 is an early-warning alert threshold
    only — a deny action there would break a working demo.
 
 ### Never create

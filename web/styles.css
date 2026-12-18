@@ -1,0 +1,280 @@
+/* GateTime — a reservation chart, not a dashboard.
+   Green-grey stock, chart ink, and risk shown as railway signal aspects. */
+
+:root {
+  --paper:   #e8eae2;
+  --paper-2: #f2f3ed;
+  --ink:     #241c19;
+  --ink-soft:#5c5751;
+  --rule:    #b7bcb0;
+  --stamp:   #8c2f21;
+
+  --go:      #1f6b3a;
+  --caution: #b8840f;
+  --stop:    #a4231b;
+  --unlit:   #7e847a;
+
+  --col: 64rem;
+  --step: 0.5rem;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet {
+  max-width: var(--col);
+  margin: 0 auto;
+  padding: clamp(1.25rem, 4vw, 3rem) clamp(1rem, 4vw, 2.5rem) 4rem;
+}
+
+/* ---- masthead -------------------------------------------------------- */
+
+.masthead { border-bottom: 2px solid var(--ink); padding-bottom: 0.75rem; }
+
+h1 {
+  font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  font-weight: 600;
+  font-size: clamp(2.5rem, 11vw, 4.5rem);
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.standfirst {
+  max-width: 44ch;
+  margin: 0.75rem 0 0;
+  color: var(--ink-soft);
+}
+
+/* ---- the chart header, which is also the form ------------------------ */
+
+.chart-head {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 1rem 1.25rem;
+  align-items: end;
+  padding: 1.25rem 0 1.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.field { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+
+label {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+select, input {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-bottom: 2px solid var(--ink);
+  border-radius: 2px;
+  padding: 0.5rem 0.55rem;
+  min-width: 0;
+  width: 100%;
+}
+
+button {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-weight: 600;
+  font-size: 1.05rem;
+  color: var(--paper-2);
+  background: var(--stamp);
+  border: 0;
+  border-radius: 2px;
+  padding: 0.7rem 1.1rem;
+  cursor: pointer;
+  align-self: end;
+}
+
+button:hover { background: #76271b; }
+button[disabled] { background: var(--unlit); cursor: progress; }
+
+:focus-visible {
+  outline: 3px solid var(--stamp);
+  outline-offset: 2px;
+}
+
+/* ---- status ---------------------------------------------------------- */
+
+.status { margin: 1.25rem 0 0; color: var(--ink-soft); }
+.status:empty { margin: 0; }
+.status[data-kind="error"] {
+  color: var(--ink);
+  border-left: 4px solid var(--stop);
+  padding: 0.5rem 0 0.5rem 0.75rem;
+  background: var(--paper-2);
+}
+
+/* ---- results --------------------------------------------------------- */
+
+.results { margin-top: 2rem; }
+
+.results-head {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-weight: 600;
+  font-size: 1.15rem;
+  margin: 0 0 0.75rem;
+}
+
+.trains { list-style: none; margin: 0; padding: 0; }
+
+.train {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  gap: 0.25rem 0.9rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.train:last-child { border-bottom: 1px solid var(--rule); }
+
+.lamp {
+  grid-row: 1 / span 2;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--aspect, var(--unlit));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aspect, var(--unlit)) 22%, transparent);
+}
+
+.train[data-aspect="go"]      { --aspect: var(--go); }
+.train[data-aspect="caution"] { --aspect: var(--caution); }
+.train[data-aspect="stop"]    { --aspect: var(--stop); }
+.train[data-aspect="unlit"]   { --aspect: var(--unlit); }
+
+.name {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-weight: 600;
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+.number { color: var(--ink-soft); font-weight: 500; }
+
+.call {
+  grid-column: 3;
+  grid-row: 1;
+  text-align: right;
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-weight: 600;
+  font-size: 1.1rem;
+  color: var(--aspect, var(--unlit));
+  white-space: nowrap;
+}
+
+.risk { display: block; font-size: 0.9rem; color: var(--ink-soft); font-weight: 500; }
+
+.detail { grid-column: 2 / -1; margin: 0.15rem 0 0; }
+.reason { margin: 0; }
+.facts { margin: 0.15rem 0 0; color: var(--ink-soft); font-size: 0.92rem; }
+
+/* the slack ruler: how far this train's arrival sits from the deadline */
+.ruler {
+  grid-column: 2 / -1;
+  position: relative;
+  height: 0.6rem;
+  margin: 0.6rem 0 0.2rem;
+  background: repeating-linear-gradient(
+    90deg, var(--rule) 0 1px, transparent 1px 0.5rem);
+}
+
+.ruler .span {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: var(--aspect, var(--unlit));
+  transition: width 420ms ease-out;
+}
+
+.ruler .span[data-clamped] {
+  -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
+  mask-image: linear-gradient(90deg, #000 85%, transparent);
+}
+
+.ruler .span[data-side="early"][data-clamped] {
+  -webkit-mask-image: linear-gradient(270deg, #000 85%, transparent);
+  mask-image: linear-gradient(270deg, #000 85%, transparent);
+}
+
+.ruler .stamp {
+  position: absolute;
+  left: 50%;
+  top: -0.35rem;
+  bottom: -0.35rem;
+  width: 2px;
+  background: var(--stamp);
+}
+
+.ruler-key { grid-column: 2 / -1; font-size: 0.82rem; color: var(--ink-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ruler .span { transition: none; }
+}
+
+/* ---- conditions ------------------------------------------------------ */
+
+.conditions { margin-top: 2.5rem; }
+
+.conditions h2 {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-size: 1.15rem;
+  margin: 0;
+}
+
+.conditions-note { margin: 0.2rem 0 0.9rem; color: var(--ink-soft); font-size: 0.92rem; }
+
+.warnings { list-style: none; margin: 0; padding: 0; }
+
+.warning {
+  border-left: 4px solid var(--rule);
+  padding: 0.4rem 0 0.4rem 0.75rem;
+  margin-bottom: 0.7rem;
+  max-width: 68ch;
+}
+
+.warning[data-severity="severe"]  { border-left-color: var(--stop); }
+.warning[data-severity="caution"] { border-left-color: var(--caution); }
+.warning[data-severity="info"]    { border-left-color: var(--go); }
+
+.warning p { margin: 0; }
+.warning .src { color: var(--ink-soft); font-size: 0.85rem; }
+
+/* ---- colophon -------------------------------------------------------- */
+
+.colophon {
+  margin-top: 3rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  max-width: 68ch;
+}
+
+.colophon p { margin: 0 0 0.4rem; }
+
+/* ---- 375px ----------------------------------------------------------- */
+
+@media (max-width: 30rem) {
+  .chart-head { grid-template-columns: 1fr 1fr; }
+  .chart-head button { grid-column: 1 / -1; }
+  .train { grid-template-columns: 1.1rem 1fr; }
+  .call { grid-column: 2; grid-row: auto; text-align: left; }
+  .detail, .ruler, .ruler-key { grid-column: 2; }
+}

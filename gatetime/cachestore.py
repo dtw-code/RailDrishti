@@ -122,6 +122,10 @@ class _Counters:
 
     @property
     def stats(self) -> dict:
+        # Contract v2 ships these as diagnostics. hits/misses/fetches are per
+        # request. `keys` is store-dependent and the name is frozen: in memory
+        # it is a true total; behind DynamoDB it is only what this container
+        # wrote, so a pure hit reports 0. See PLAN.md, contract v2.
         return {"hits": self.hits, "misses": self.misses,
                 "fetches": self.fetches, "keys": self._store.size()}
 

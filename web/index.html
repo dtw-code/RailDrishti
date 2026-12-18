@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GateTime — will this train get you there in time?</title>
+<meta name="description" content="Train delay risk against your own deadline, Lucknow to Delhi.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="sheet">
+
+  <header class="masthead">
+    <h1>GateTime</h1>
+    <p class="standfirst">You have somewhere to be in Delhi. This says which
+      train gets you there, and how often each one has not.</p>
+  </header>
+
+  <form class="chart-head" id="form" novalidate>
+    <div class="field">
+      <label for="from">Leaving from</label>
+      <select id="from" name="from"></select>
+    </div>
+    <div class="field">
+      <label for="to">Arriving at</label>
+      <select id="to" name="to"></select>
+    </div>
+    <div class="field">
+      <label for="date">Travelling on</label>
+      <input type="date" id="date" name="date" required>
+    </div>
+    <div class="field">
+      <label for="time">Be there by (IST)</label>
+      <input type="time" id="time" name="time" value="09:00" required>
+    </div>
+    <div class="field">
+      <label for="lastmile">Station to door, minutes</label>
+      <input type="number" id="lastmile" name="lastmile" value="45" min="0" max="600" step="5" inputmode="numeric">
+    </div>
+    <button type="submit" id="submit">Assess the trains</button>
+  </form>
+
+  <section id="status" class="status" role="status" aria-live="polite"></section>
+
+  <section id="results" class="results" aria-labelledby="results-head" hidden>
+    <h2 id="results-head" class="results-head"></h2>
+    <ol id="trains" class="trains"></ol>
+  </section>
+
+  <section id="conditions" class="conditions" aria-labelledby="conditions-head" hidden>
+    <h2 id="conditions-head">Conditions on the route</h2>
+    <p class="conditions-note">These describe the journey. They do not change
+      any probability above.</p>
+    <ul id="warnings" class="warnings"></ul>
+  </section>
+
+  <footer class="colophon">
+    <p id="provenance"></p>
+    <p>Risk comes from recorded arrivals on this corridor, not from a forecast
+      of this particular train. A verdict is a frequency, not a promise.</p>
+  </footer>
+
+</main>
+<script src="config.js"></script>
+<script src="query.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

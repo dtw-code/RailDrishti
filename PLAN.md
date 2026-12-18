@@ -1430,6 +1430,22 @@ is talking to.
         { "code": "cancelled", "kind": "observed_disruption", ... } ] } ] }
 ```
 
+**The `cache` block, and what `keys` means.** Every response carries
+`cache: {hits, misses, fetches, keys}` as diagnostics. `hits`, `misses` and
+`fetches` are **per request** — a session counter over a shared store — so two
+warm repeats return byte-identical envelopes. `keys` is the only field whose
+*meaning* depends on the backing store, and the name is frozen under v2:
+
+| store | `keys` means |
+| --- | --- |
+| in-memory (local, single process) | entries the store currently holds — a true total |
+| DynamoDB (deployed) | entries **this container has written** — so a pure hit reports `0`, and a cold container starts again at `0` |
+
+Reading a true total from DynamoDB needs a `Scan` on every request, which costs
+more than the cache saves; the permission is deliberately not granted. `keys` is
+therefore a lower bound on deployed cache occupancy and must never be read as
+cache size, nor compared across containers.
+
 **Serialisation rule.** The frozen engines use pandas' NaN for "no value".
 JSON has no NaN, and a NaN probability compares false to everything including
 itself, so it propagates silently. The API converts it to an explicit `null` at
@@ -1729,6 +1745,37 @@ teardown verification uses `describe-table` instead, where
 $140.00 at A3 — the balance went up, not down. Nothing here caps spend: the
 table is on-demand and scales with whatever the public endpoint receives.
 
+#### A4 closed — what is recorded at closure (18 Dec 2026)
+
+A4 is approved and closed. The successful full regression run stands; the
+earlier attempts that failed on local DNS resolution are not evidence of
+anything about the deployed stack and are not to be rerun on that account.
+
+Four statements carry forward, each a limit on what the A4 evidence supports:
+
+1. **Concurrent response correctness is verified; single-flight retrieval
+   deduplication is not.** Four simultaneous first requests returned identical
+   answers, each counting only its own lookup. That proves the cache cannot
+   corrupt a concurrent answer. It does not prove that N concurrent misses
+   collapse into one retrieval — there is no lock, no in-flight registry and no
+   conditional write, so N concurrent misses may each fetch. With no RailRadar
+   client in the serving path this costs duplicate work, not quota; it would
+   matter the moment a metered upstream is added.
+2. **TTL deletion timing is best-effort.** DynamoDB sweeps on its own schedule,
+   typically within 48 hours, and serves expired items until it does. Every read
+   therefore checks `ttl` itself. Deletion is a storage-reclamation mechanism,
+   never a correctness mechanism, and nothing in this project waits on it.
+3. **The changed `cache.keys` semantics are documented**, in the contract
+   section above and at `CacheStore.size()`. The field name is frozen under v2;
+   its meaning behind DynamoDB is not the same as its meaning in memory.
+4. **IAM changes are always derived from the live policy, with a verified
+   rollback version retained.** v7 was typed from the repository's drifted copy
+   and silently dropped `logs:PutLogEvents` and three denies; v8 was rebuilt
+   from the live v6 document with exactly one intended change, asserted
+   statement by statement before it was applied, and v6 is kept as the rollback
+   target. This is now a standing rule in `CLAUDE.md`, not a lesson from one
+   incident.
+
 #### A5 · Amplify — frontend hosting
 - **Depends on:** A3.
 - **Deliverable:** static frontend deployed, pointing at the API Gateway URL.
@@ -1736,6 +1783,69 @@ table is on-demand and scales with whatever the public endpoint receives.
   375 px width.
 - **Fail:** API URL hard-coded to localhost in the built bundle.
 - **Cost:** free tier covers demo traffic. **Delete the app after submission.**
+
+#### A5 (part 1) — the frontend, built and checked before anything is hosted
+(18 Dec 2026)
+
+`web/` is five files and 21.5 KB: `index.html`, `styles.css`, `app.js`,
+`query.js`, `config.js`. **There is no build step and no npm dependency**, so
+nothing can be bundled wrong, no build minutes can be billed, and the folder
+that is checked is byte-for-byte the folder that is uploaded.
+
+`scripts/24_checkpoint_A5.py`: **44 checks green, two stated limitations**,
+with the full local suite (`00`, `11`–`16`) green alongside it.
+
+**The query builder is executed, not read.** `web/query.js` holds everything
+that is not DOM work, and the checkpoint runs it under node. That is what makes
+the A2 finding testable from the client side: a deadline offset whose `+` is
+not percent-encoded becomes a *space* in a query string, so
+`2026-12-20T09:00:00+05:30` would arrive as 05:30 — a deadline four and a half
+hours earlier than the one the traveller typed, with every probability below it
+answering a question nobody asked. The URL is built with `URLSearchParams`, and
+the checkpoint asserts `%2B05%3A30` is present and that no bare `+` survives in
+the query string.
+
+**A5's named failure mode, closed at both ends.** `config.js` ships the
+deployed gateway URL; localhost is not the default and not a fallback. The
+`?api=` development override is refused unless the page is *itself* served from
+a local address, so the hosted page cannot be pointed at an arbitrary URL by a
+link. The checkpoint asserts the URL in `config.js` equals the one in
+`aws/amplify/app.json`, which is the gateway A3 actually deployed.
+
+**Risk is shown as a railway signal aspect**, which is the corridor's own
+vocabulary: green, amber, red, and an unlit lamp for *Not enough data*. The
+checkpoint takes the verdict strings from `gatetime/tier1.py` and asserts every
+one of them maps to an aspect that has a colour in the stylesheet — so a new
+verdict cannot render as a blank.
+
+**A null probability never becomes a number.** `insufficient_data` carries
+`p_miss: null` by the contract's serialisation rule; the page renders "not
+enough data" and the run count, never `0%` and never `NaN%`.
+
+**The ruler measures slack, not clock time.** The first version drew a shared
+time axis, which looked right until the real data arrived: scheduled arrivals
+on this corridor span **two days** — Gomti at 15:00 the same afternoon, the
+Rajdhanis at 13:38 two days later — so every train collapsed into a thumbnail
+at one end. It now measures each train's slack against the deadline, one scale
+for all trains so they stay comparable, capped at 12 hours with a notched end
+beyond it. The red line is the deadline less the station-to-door minutes, which
+is also what makes that input visible.
+
+**Verified end to end against the deployed API before hosting exists.** Served
+at `127.0.0.1:5173` — already in the gateway's CORS list — the page returned 12
+trains with no CORS error, no console error, mixed verdicts at an 18:00
+deadline (*Safe* at 7%, *Don't take* at 100%, one *Not enough data* on two past
+runs), the four route-level warnings rendered as context, and the provenance
+line reading contract v2.0, history to 2026-12-16. Checked at 375 px: the form
+falls to two columns, the verdict stacks under the train name, and nothing
+overflows.
+
+**Not met, stated rather than reclassified:**
+- The hosted app is not checked until `--deployed` can run.
+- A CORS preflight from the Amplify origin cannot be proven before that origin
+  exists. The dev-origin preflight is real evidence that the gateway owns CORS
+  and that the single-header rule holds; it is not evidence about the hosted
+  origin.
 
 #### A6 · CloudWatch — monitoring and logging
 - **Depends on:** A2.
