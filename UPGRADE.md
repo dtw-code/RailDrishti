@@ -1,0 +1,743 @@
+# GateTime — upgrade feasibility assessment and phased plan
+
+Prepared 18 Dec 2026, against the repository at commit `e6fcf27` (checkpoint A5
+closed, frontend public). **Nothing in the deployment has been modified.** This
+document is for review and approval; implementation starts only after that.
+
+Every claim below is labelled:
+
+- **VERIFIED** — I ran it, fetched it, or read it in the live docs today.
+- **ASSUMED** — a reasonable inference I have *not* proven. Each one names the
+  checkpoint that proves or kills it.
+- **PROPOSED** — a design decision for you to approve or reject.
+
+---
+
+## 0. Executive summary
+
+The upgrade is feasible, and it is cheaper and lower-risk than it looks — but
+for a reason that is not in your brief.
+
+**The Hugging Face dataset is nationwide, station-level, and updated daily.**
+One 1.5 MB Parquet file holds every reporting stop of ~7,900 trains, with
+scheduled *and* actual arrival and departure times, per-stop arrival and
+departure delay minutes, reporting flags, and a status field that distinguishes
+`completed`, `cancelled`, `partially_cancelled`, `diverted`, `incomplete` and
+`not_started`. Features 1, 2 and 5 — the detailed performance report, the
+recent-reliability recommender, and nationwide coverage — can be built from
+that file alone, with **zero RailRadar quota and zero external calls on the
+request path**.
+
+That changes the shape of the whole upgrade. RailRadar drops from "required
+integration" to "optional gap-filler", which is the right place for a 500
+requests/month quota to sit. Open-Meteo stays, and the national rail weather
+grid turns out to be small enough to pre-fetch whole.
+
+Three things you should know before approving:
+
+1. **The fog warning layer has never worked in the API.** VERIFIED today:
+   `gatetime/warnings.py:100` reads `weather["station"]`, the weather artefact's
+   column is `waypoint`, so every `/search` raises `KeyError`, the adapter
+   catches it, and the response carries `sources_failed: ["weather"]` and a
+   `source_error` notice instead of a fog warning. The project's headline
+   thesis is, right now, a one-line bug away from being visible. The A5 report's
+   "four route-level warnings" are three data-status notices and the historical
+   association — no fog warning among them.
+2. **RailRadar does not document a per-station *arrival* delay for a past run.**
+   VERIFIED in the live docs: `GET /v1/trains/{n}/live?date=` returns a `route[]`
+   with `scheduledArrival`, `scheduledDeparture`, `actualDeparture` and
+   `delayDeparture` — but no `actualArrival` or `delayArrival` in any example.
+   Your feature 1 asks for arrival *and* departure delay at each station.
+   **Hugging Face has both; RailRadar, as documented, has only departure.**
+   This settles your instruction to "verify that RailRadar provides the required
+   station-level historical data before implementing the feature": as documented,
+   it does not, and the feature must be built on Hugging Face.
+3. **The deployed request path is deliberately network-free, and I propose
+   keeping it that way.** `GATETIME_OFFLINE=1` is set on the function and
+   `weather.fetching_allowed()` refuses a fetch inside Lambda regardless. A3
+   proved no public request opens a socket. Letting a public, unauthenticated
+   endpoint trigger upstream fetches would hand a stranger your RailRadar quota
+   and your Open-Meteo rate limit. The design below keeps every upstream call in
+   a local build script, exactly as A1 did, and adds **no new AWS resource
+   type**.
+
+---
+
+## 1. What the data actually supports
+
+### 1.1 Hugging Face `pjay-in/indian-railways-delays` — VERIFIED today
+
+Probed directly against `main` (not the viewer), 18 Dec 2026:
+
+| fact | value |
+| --- | --- |
+| daily files | 67, `data/2026/10/2026-10-10` → `data/2026/12/2026-12-17` |
+| latest commit | `2539816`, pushed 2026-12-17 19:00 UTC |
+| one gap in the daily series | 2026-10-25 → 2026-10-28 (two missing days) |
+| Kaggle config | 368 files, 2025-02-08 → 2026-02-10 |
+| **coverage gap** | **Feb 2026 → Oct 2026 has no data at all** |
+| file size | median 1.57 MB, max 2.71 MB |
+| rows per file | ~153,000–158,000 |
+| distinct trains per file | 7,684–7,931 |
+| distinct station codes per file | ~8,580 |
+| stops per run | median 18, p90 33, max 119 |
+
+**The file for date *D* holds the runs that finished on *D*.** VERIFIED: the
+2026-12-17 file contains `start_date` values 12-14 … 12-17, and train 12229
+appears in it exactly once, with `start_date` 2026-12-16 (it departs Lucknow at
+night and arrives in Delhi next morning). Checking four consecutive files
+returned exactly one run of 12229 per file, each one day earlier.
+
+**Consequence for feature 2:** "the four most recent completed trips" of a daily
+train needs **four consecutive daily files, ~6 MB**. A weekly train needs files
+spanning four weeks. This is the single most important sizing fact in the
+upgrade, and it is why the recent-trips index is built once per day rather than
+per request.
+
+**Reporting completeness is partial and must be shown, never interpolated.**
+VERIFIED on 2026-12-17: `actual_arrival` is non-null on **60.8%** of stop rows;
+`arrival_reported` is `True` on 95,953 rows and `False` on 61,932. Your brief's
+"missing records" category is not an edge case — it is two fifths of the rows.
+
+A worked example, read straight out of the file — this is feature 1 in one
+query, and it is exactly the story your brief asks for:
+
+```
+12229 LUCKNOW MAIL, start_date 2026-12-16, status completed
+  seq station   scheduled_arrival       actual_arrival     arr_delay  dep_delay
+   1  LKO                   —                     —              —          0
+   2  HRI       2026-12-16 23:34       2026-12-17 00:24         50         50
+   3  SPN       2026-12-17 00:34       2026-12-17 02:15        101        107
+   4  BE        2026-12-17 01:37       2026-12-17 03:43        126        124
+   5  RMU       2026-12-17 02:28       2026-12-17 04:49        141        141
+   6  MB        2026-12-17 03:25       2026-12-17 05:29        124        125   <- 17 min recovered
+   7  HPU       2026-12-17 04:55       2026-12-17 07:31        156        154
+   8  GZB       2026-12-17 06:01       2026-12-17 08:41        160        161
+   9  NDLS      2026-12-17 07:00       2026-12-17 10:09        189          —
+```
+
+Note also that this route — LKO, HRI, SPN, BE, RMU, MB, HPU, GZB, NDLS — shares
+**only LKO, GZB and NDLS** with the eight waypoints hard-coded in
+`gatetime/config.py`. Route geography must come from the data per train, not
+from the corridor constant. That constant stays for the frozen v2 routes.
+
+**The delay decomposition the brief asks for is well defined.** For consecutive
+reporting stops *i*, *i+1*:
+
+- running gain/loss between stations = `arr_delay[i+1] − dep_delay[i]`
+- halt gain/loss at a station = `dep_delay[i] − arr_delay[i]`
+- "time recovered" = the sum of the negative terms; "additional delay
+  accumulated" = the sum of the positive terms.
+
+A null on either side breaks the chain. PROPOSED: emit an explicit
+`{"segment": "SPN→BE", "status": "not_reported"}` rather than bridging the gap.
+
+### 1.2 RailRadar — VERIFIED in the live docs today
+
+Docs are at `https://railradar.in/docs` (the `api/docs` and `docs.railradar.in`
+hosts in older notes are 404 and NXDOMAIN respectively). 28 endpoints, all GET
+except the two journey-planner POSTs.
+
+| what the brief needs | endpoint | verdict |
+| --- | --- | --- |
+| timetable discovery between stations | `GET /v1/trains/between/{from}/{to}` | **usable.** Returns `from.departure`, `to.arrival`, day offsets, `train.runDays`, `runningDaysBitmap`, `distance`, `totalHaltsBetween`. 1 request |
+| full schedule + station coordinates | `GET /v1/trains/{number}` | **usable and high value.** `route[]` carries `station {code, name, lat, lng}`, `arrival`, `departure`, day offsets, `distance`. One request yields a train's entire route geography |
+| missing journey records | `GET /v1/trains/{n}/live?date=` | **partial.** Past dates accepted, `403 HISTORICAL_NOT_INCLUDED` beyond 30 days. `route[]` has `scheduledArrival`, `scheduledDeparture`, `actualDeparture`, `delayDeparture`, `provenance` — **no documented `actualArrival` / arrival delay** |
+| cancellations and diversions | `GET /v1/trains/exceptions` | **usable, best value in the API.** Network-wide in one request, with `summary{}` |
+| per-station historical averages | `GET /v1/trains/{n}/delay` | usable; `arrivalDelayMinutes` / `departureDelayMinutes` per stop, `punctualityPercentage`. **Averaging window is not stated in the docs** — so it cannot be described to a user as "last N days" |
+| station coordinates in bulk | `GET /v1/lookup/stations` | **not usable for geography.** Returns a flat `{code: name}` dictionary only — no lat/lng |
+
+Quota, VERIFIED: free tier **500 requests/month, 30/minute**, counted from the
+billing-period start, not the calendar month. Every request on a valid key
+counts whatever its status code; 401 and 403 do not count. Headers:
+`X-RateLimit-Limit-Month`, `X-RateLimit-Remaining-Month`,
+`X-RateLimit-Limit-Min`, `X-RateLimit-Remaining-Min`. No `Retry-After`
+documented. No overage charges.
+
+**There is no RailRadar key anywhere in this project.** VERIFIED: no `.env`, no
+`RAILRADAR_API_KEY` in the environment, and the deployed function's environment
+holds none — `/search` already reports `"RailRadar": {"ok": false, "reason":
+"no API key"}`. So **no RailRadar claim in this repository has ever been tested
+against the live API.** Treat every RailRadar row above as documentation, not
+behaviour, until U1 spends one request to confirm it.
+
+### 1.3 Open-Meteo — VERIFIED today, by request
+
+I ran both hosts rather than reading about them:
+
+- **25 coordinates in one request works.** `historical-forecast-api`, 25
+  comma-separated lat/lon pairs spanning Lucknow to Karnataka, 8 hourly
+  variables, 2026-12-14 → 2026-12-17: **HTTP 200, 25 location objects, 96 hours
+  each, 138 KB.** The docs do not state a maximum number of locations; 25 is now
+  a measured floor, not an assumption.
+- **Recent past is available.** The same request returned data through
+  2026-12-17, so the historical-forecast host is current to within about a day.
+  The docs do not state the lag; this measurement is the only evidence.
+- **The live forecast host serves visibility over India.** `api.open-meteo.com`
+  with `forecast_days=7&past_days=2`: 216 hourly values, `visibility` non-null
+  on all 216, units `m`.
+- Free tier, VERIFIED on the pricing page: 600/min, 5,000/hour, 10,000/day,
+  300,000/month, no API key, CC BY 4.0 attribution required, non-commercial only.
+  Counting rule quoted: "Requests for data covering more than 10 weather
+  variables or extending over a period of more than 2 weeks for a single
+  location are considered multiple API calls." **The rule for multiple
+  locations is not stated** — ASSUMED to scale with location count; U1 measures
+  it by watching for 429s.
+
+**The national rail weather grid is small.** VERIFIED by computation over the
+8,697 stations that have coordinates:
+
+| grid | distinct cells nationwide |
+| --- | --- |
+| 0.25° (~25 km) | **2,082** |
+| 0.5° (~50 km) | **843** |
+
+And per train run (2026-12-17 file, 8,061 runs): median 18 stops collapse to a
+**median of 5 distinct 0.25° cells**, p90 18, p99 41. So one Open-Meteo request
+of ≤25 coordinates covers a typical route outright, and snapping to a grid makes
+the cache shared between every train on the same corridor.
+
+Sizing the artefact from the existing one (149,184 rows in 1.54 MB = **10.3
+bytes/row**, VERIFIED): a national 0.5° grid over 4 past days + 7 forecast days
+is 843 × 264 h = 222,552 rows ≈ **2.3 MB**. At 0.25°, ≈ **5.7 MB**. Both are
+fine for an S3 artefact loaded once per container. ASSUMED: compression holds at
+roughly 10 bytes/row for the wider grid — U1 measures it.
+
+### 1.4 Station geography — VERIFIED, and short of the brief
+
+`datameet/railways` is CC0 but the file in the old notes (`stations.geojson`)
+is 404; the live path is **`stations.json`, 1.86 MB, 8,990 features, 8,697 with
+both a code and coordinates**. Spot-checked against the plan's own fixtures:
+LKO `26.8307, 80.9253`, NDLS `28.6423, 77.2200`, CNB `26.4542, 80.3510` — all
+correct.
+
+Measured against the station codes the rail data actually uses (2026-12-17):
+
+| measure | coverage |
+| --- | --- |
+| distinct station codes matched | **88.2%** (7,561 of 8,576) |
+| stop *rows* matched | **93.4%** |
+| trains whose **every** stop has coordinates | **57.9%** |
+
+Ahmedabad (`AMD`) is among the misses, so this is staleness, not obscurity.
+
+**Consequence:** "weather warnings wherever station coordinates are available"
+(your feature 5) means, with datameet alone, about 93% of stops and *full* route
+coverage for only ~58% of trains. PROPOSED: datameet first (free, offline,
+bundled), and `GET /v1/trains/{number}` to fill a route's gaps — one RailRadar
+request per train, cached permanently, since station coordinates do not change.
+Stations still without coordinates are rendered as "no weather data for this
+stop", never silently dropped.
+
+---
+
+## 2. What already exists and is reusable
+
+| component | reuse |
+| --- | --- |
+| `gatetime/raildata.py` | **the loader pattern, not the function.** `load_stops()` hard-filters to 16 corridor codes and concatenates every file. The new work needs per-train and per-pair reads from a few recent files; same `hf_hub_download` + `filters=` pushdown, new entry points. Pushdown measured at **0.11 s for one train out of 158k rows** |
+| `gatetime/weather.py` | **`add_fog_flags` verbatim**, `fetch_hourly` with a waypoint dict passed in (it already accepts one). `fetching_allowed()` is the guardrail the new ingest must respect — the build script sets `GATETIME_ALLOW_FETCH=1`, the serving path never does |
+| `gatetime/warnings.py` | **the `Warning` dataclass and the four claim kinds verbatim.** This is the single most valuable thing in the repository for this upgrade: `FORECAST` vs `HISTORICAL` vs `OBSERVED` vs `DATA_STATUS` is exactly the distinction your brief asks for when it says not to present weather as a confirmed cause |
+| `gatetime/context.py` | **the dedupe + per-train relevance machinery verbatim.** `applies_to_train()` already recomputes relevance from a train's own stations and window |
+| `gatetime/cachestore.py` | **verbatim.** Kind-keyed TTLs (`gt:<kind>:<parts>`), epoch-seconds expiry, expired-is-absent on read, cache-failure-is-a-miss. New kinds slot into `TTL_BY_KIND` |
+| `api/artefacts.py` | **the manifest pattern verbatim.** New artefacts are new `SERVING` entries |
+| `api/engine.py` | **the two-load-path pattern verbatim**; new stores get the same precomputed/history split |
+| `gatetime/tier1.py`, `tier2.py` | **frozen, untouched.** Feature 4 is these engines as they stand |
+| `web/` | 22.7 KB, five files, no build step, no npm. Extend in place; the no-build property is worth protecting |
+
+**Not reusable:** `config.WAYPOINTS`, `ORIGIN_STATIONS`, `DEST_STATIONS` and
+`DELHI_APPROACH` are corridor constants. They stay, unchanged, serving the v2
+routes. Nothing new reads them.
+
+---
+
+## 3. Architecture
+
+### 3.1 The one decision everything else follows from
+
+**PROPOSED: the public request path continues to make zero outbound calls.**
+
+Every upstream fetch — Hugging Face, Open-Meteo, RailRadar — happens in a local
+build script that writes artefacts to S3, exactly as checkpoint A1 did. Lambda
+reads S3 and DynamoDB and nothing else.
+
+Why this and not a bounded synchronous fetch:
+
+- The endpoint is public and unauthenticated, and CORS is not authentication
+  (A3 proved this in a real browser). A fetch on the request path means a
+  stranger with `curl` can spend your 500 RailRadar requests in under a minute,
+  and `X-RateLimit-Remaining-Month` gives you no way to get them back.
+- The function's timeout is **15 s** (VERIFIED). Open-Meteo's own client
+  timeout in this repo is 120 s across four tries.
+- A1–A5's central evidence — byte-identical local and deployed responses — only
+  holds because both read the same frozen artefacts.
+
+**Cost of the decision, stated plainly:** the "live weather forecast" of feature
+3 is as fresh as the last artefact build, not as fresh as the request. With a
+daily build that is up to 24 h old; the response must say so, with the fetch
+timestamp, and the frontend must show it. ASSUMED: a 24-hour-old fog forecast is
+still useful for a journey 1–7 days out. That is a judgement; say so in the UI.
+
+**Rejected, and why:** an EventBridge-scheduled ingest Lambda. It would make the
+data self-refreshing, but it adds a schedule, a second function, a second IAM
+grant and a second log group, and `CLAUDE.md` forbids "scheduled jobs beyond
+those the plan justifies". A `py -3.11 scripts/NN_build_upgrade_artefacts.py`
+run before the demo justifies nothing new. If you want it automated later, it is
+one checkpoint of its own, after this upgrade lands.
+
+### 3.2 New data flow
+
+```
+LOCAL BUILD (scripts/, run by hand, GATETIME_ALLOW_FETCH=1)
+  HF daily files (last ~10)          ──┐
+  datameet stations.json             ──┼─> station master  -> S3  (~250 KB)
+  RailRadar /trains/{n} for gaps  (opt)─┘
+  HF daily files                     ──-> recent_trips.parquet -> S3  (~6-10 MB)
+  Open-Meteo historical+forecast     ──-> weather_grid.parquet -> S3  (~3-6 MB)
+  RailRadar /trains/exceptions (opt) ──-> exceptions.json  -> S3  (~100 KB)
+
+REQUEST PATH (Lambda, no network beyond S3/DynamoDB)
+  /trains/{n}/performance  <- recent_trips + weather_grid + station master
+  /recommend               <- recent_trips + station master (+ tier1 where covered)
+  /search /reassess /replay /health  <- UNCHANGED, contract 2.0, byte-identical
+```
+
+### 3.3 New modules (PROPOSED)
+
+| file | responsibility |
+| --- | --- |
+| `gatetime/stations.py` | the station master: code → name, lat, lon, source. Built from datameet, gap-filled from RailRadar, bundled as an artefact |
+| `gatetime/recent.py` | recent completed journeys: per-train stop sequences, the delay decomposition, trip selection ("four most recent *completed*", not four calendar days) |
+| `gatetime/perf.py` | feature 1's report object: per-station delays, accumulation, recovery, the progression series, and the matched weather rows |
+| `gatetime/reliability.py` | feature 2's recommender: observed success rate against a deadline, median / worst recent delay, buffer, and the separate buckets for cancelled, diverted and missing |
+| `gatetime/wxgrid.py` | grid snapping, the national grid build, and point-in-time matching of a stop's actual (or scheduled) passage hour to a grid cell-hour |
+| `api/upgrade.py` | the new routes, kept out of `api/main.py` so the frozen routes stay auditable |
+
+`gatetime/warnings.py` gains fog warnings for an arbitrary route — and the
+`station`/`waypoint` defect is fixed there, with a regression assertion.
+
+### 3.4 API contract
+
+`CLAUDE.md`: "API contract is **v2** and frozen". I am taking that literally.
+
+**PROPOSED:** the four existing routes keep `contract_version: "2.0"` and stay
+byte-identical, asserted by the existing suite. The new routes declare
+`contract_version: "3.0"`. The API serves two contract versions at once, keyed
+by route; v2's five rules continue to govern the v2 routes, and v3 inherits all
+five plus the NaN→null serialisation rule.
+
+New routes:
+
+| route | method | purpose |
+| --- | --- | --- |
+| `/trains/{train_number}/performance` | GET | feature 1. `days` (default 3, max 7) |
+| `/recommend` | GET | features 2 + 4. `from`, `to`, `date`, `deadline`, `last_mile_min` |
+| `/stations` | GET | typeahead over the station master. `q`, `limit` |
+
+Station validation on the new routes is against the **station master**, not
+`ORIGIN_STATIONS` / `DEST_STATIONS`. `_check_station` is not modified; a new
+validator lives in `api/upgrade.py`.
+
+`/recommend` returns recent and historical reliability as **two sibling blocks
+that are never combined**:
+
+```json
+{ "contract_version": "3.0",
+  "trains": [
+    { "train_number": "12229", "train_name": "LUCKNOW MAIL",
+      "recent": { "trips_considered": 4, "met_deadline": 3,
+                  "observed_success_rate": "3 of 4",
+                  "median_delay_min": 124.0, "worst_delay_min": 189.0,
+                  "buffer_min": 51.0,
+                  "trips": [ {"start_date": "2026-12-16", "delay_min": 189.0,
+                              "met": false, "outcome": "completed"} ],
+                  "excluded": { "cancelled": 0, "diverted": 0,
+                                "partially_cancelled": 0, "no_record": 1 } },
+      "historical": { "available": true, "n_runs": 297, "p_miss": 0.176,
+                      "median_delay": 5.0, "range_low": -1.0,
+                      "range_high": 78.6, "verdict": "Risky",
+                      "engine": "tier1", "coverage": "validated_corridor" },
+      "warnings": [], "context_refs": ["ctx_1"] } ] }
+```
+
+Four rules the new contract adds, each asserted in its checkpoint:
+
+1. **`recent` and `historical` are never merged into one score.** There is no
+   weighted blend, no composite index, and no field that mixes them. Your brief
+   asks for this and the validation record (PLAN.md §9c/§9d) demands it.
+2. **`observed_success_rate` is a string of the form "k of n", not a
+   probability.** A float invites a reader to treat 4 trips as a 75%
+   probability. If a float is ever needed it is named
+   `observed_success_fraction` and carries `n` beside it everywhere.
+3. **`historical.available: false` never blocks `recent`.** A train outside the
+   validated corridor gets a full recent block and an explicit
+   `"coverage": "outside_validated_history"`.
+4. **A weather warning never appears inside `recent` or `historical`.** It lives
+   in `warnings` / `context`, carries `kind: "forecast"` or
+   `"historical_association"`, and no numeric field anywhere is derived from it.
+   This is `CLAUDE.md`'s "a warning never changes a number", carried into v3.
+
+### 3.5 Recommendation logic — PROPOSED, deliberately dull
+
+> Among trains with at least 3 of 4 recent trips meeting the deadline, pick the
+> one with the largest median buffer. If none reaches 3 of 4, say so plainly and
+> rank by median buffer without recommending any.
+
+No weights, no composite score, no tuned thresholds — your brief forbids
+arbitrary weighted scoring, and nothing here has been validated. Ties and
+near-ties are shown, not broken silently.
+
+---
+
+## 4. Cost and quota
+
+### 4.1 AWS — VERIFIED state today
+
+Account `801356803040`, `ap-southeast-2`. One Lambda `gatetime-api`
+(python3.12, 1769 MB, **15 s timeout**, 64.4 MB zip, `/tmp` 512 MB, no reserved
+concurrency), one bucket `gatetime-artefacts-801356803040`, one table
+`gatetime-cache` (on-demand, **capped at 10 read / 10 write units**, 0 items),
+one HTTP API, one Amplify app. Account concurrency ceiling **10**. Unzipped
+code-size limit 250 MB; the package is 64 MB.
+
+| change | cost | note |
+| --- | --- | --- |
+| +4 artefacts in S3 (~10–17 MB) | **< $0.01/month** | lifecycle policy as per `CLAUDE.md`; no new bucket |
+| Lambda reads them at cold start | **~$0** under 1M requests | but see the risk below |
+| new routes, same function | **~$0** | no new function, no new log group |
+| DynamoDB | **~$0** | new cache kinds only |
+| Amplify | unchanged | more JS in the same five files, still no build |
+| **new AWS resource types** | **none** | the whole point |
+
+Total marginal AWS cost: **well under $1 against the $160 credit balance**,
+and the `CLAUDE.md` $10 development ceiling is not threatened.
+
+**The real AWS risk is not money, it is the 15 s timeout.** Adding ~10–17 MB of
+artefact downloads to a cold start, on a function whose `/search` already costs
+~1.8 s end to end, could push a cold `/recommend` past 15 s. PROPOSED
+mitigation, in order: load the new artefacts **lazily, per route** (so
+`/health` and `/search` are untouched); keep `recent_trips.parquet` narrow
+(the ~12 columns actually used, recent days only); and if a cold
+`/recommend` still exceeds ~8 s, raise the timeout to 29 s — a configuration
+change, not a new resource, and the gateway's integration timeout allows it.
+U2 measures this before U4 touches anything.
+
+### 4.2 External APIs
+
+| source | per artefact build | monthly at 1 build/day |
+| --- | --- | --- |
+| Hugging Face | ~10 file downloads, ~15 MB | free, unmetered; anonymous rate limits apply — ASSUMED adequate, U1 confirms |
+| Open-Meteo 0.5° national grid | **34 requests** (843 cells ÷ 25) | ~1,020/month against 300,000 | 
+| Open-Meteo 0.25° national grid | 84 requests | ~2,520/month |
+| datameet | 1 download, 1.86 MB | effectively never (coordinates do not change) |
+| **RailRadar — the whole upgrade** | **0 required** | — |
+| RailRadar, optional enrichment | ≤ 30/build, floored at 300 remaining | ≤ 150/month if used sparingly |
+
+RailRadar's role, PROPOSED and bounded:
+
+- `GET /v1/trains/exceptions` — 1 request, network-wide cancellations, highest
+  value per request in the API.
+- `GET /v1/trains/{number}` — only for trains whose route has coordinate gaps,
+  cached **permanently** (no TTL), hard-capped per build.
+- `GET /v1/trains/between/{from}/{to}` — only to catch trains that did not run
+  in the recent window (a weekly service on a day the index does not cover).
+- `GET /v1/trains/{n}/live?date=` — **not used.** It cannot supply the arrival
+  delays feature 1 needs, and 30 days is less history than Hugging Face gives
+  for free.
+- `config.RAILRADAR_MONTHLY_FLOOR = 300` is already in the repo and is enforced
+  by the build script, which refuses to spend below it and logs
+  `X-RateLimit-Remaining-Month` on every call.
+
+---
+
+## 5. Impact on completed checkpoints
+
+| checkpoint | impact |
+| --- | --- |
+| A0 guardrails | none |
+| A1 S3 artefacts | **additive.** New keys in `SERVING`; existing five untouched |
+| A2 Lambda | **code change + possible timeout change.** Byte-identical-envelope assertion must still pass for the four v2 routes |
+| A3 API Gateway | **three new routes.** The gateway declares routes explicitly, so each needs adding; an undeclared path must keep 404-ing with no Lambda invoked. Throttle 5/5 and burst 5 unchanged |
+| A4 DynamoDB | **additive.** New kinds in `TTL_BY_KIND`; the 10/10 unit cap must be re-checked against any new per-request reads |
+| A5 Amplify | **frontend change, no infrastructure change.** No build step must be introduced; `config.js` ↔ `app.json` URL assertion must still hold |
+| T1 / T2 engines | **none. Frozen and untouched**, per `CLAUDE.md` |
+| T3 contract v2 | **not modified.** New routes carry a new version; the five v2 rules keep governing the v2 routes |
+| Regression suite `00`, `11`–`16` | must stay green, unchanged, at every checkpoint |
+
+**The one unavoidable regression risk:** fixing the `station`/`waypoint` defect
+*changes the `/search` response* — `sources_failed` empties and real fog
+warnings appear where a `source_error` notice used to be. That is a bug fix the
+project wants, but it breaks any stored fixture of the old envelope. PROPOSED:
+fix it in U2, re-record the affected assertions in the same commit, and state
+the before/after in the checkpoint report rather than quietly re-baselining.
+
+---
+
+## 6. Phased plan — four checkpoints
+
+Each has a script under `scripts/`, runs its own assertions, and is committed
+only when green, alongside the full regression suite. **U1–U3 touch no AWS
+resource and cost nothing. Only U4 deploys, and only with your approval and a
+pre-deployment report.**
+
+### U1 — data foundation (local, no AWS, no deploy)
+
+`scripts/29_checkpoint_U1.py`
+
+Builds: the station master, the recent-trips index, the national weather grid,
+and — if a RailRadar key is provided — exactly the handful of calls needed to
+confirm the documented behaviour.
+
+**Acceptance criteria**
+
+1. Station master holds ≥ 8,500 codes with coordinates; LKO, NDLS, CNB, MB, BE,
+   HPU, GZB match the values recorded in §1.4 to 4 decimal places.
+2. Coordinate coverage is **measured and reported, not asserted to a target**:
+   % of codes, % of stop rows, % of trains with a complete route. The report
+   must state the figure, and the figure must not be rounded up.
+3. Recent-trips index covers ≥ 7,500 distinct trains and ≥ 8,000 distinct
+   station codes; every row carries `status`, both reporting flags, and both
+   delay columns.
+4. **Leak-free, per `CLAUDE.md`:** every trip in the index is `status ==
+   "completed"` **and** has a recorded arrival at its final stop. An assertion
+   fails the build if any trip is selected on start date alone. This defect has
+   been found twice in this project; the assertion is non-negotiable.
+5. "Four most recent completed trips" is proven on at least one daily train and
+   one non-daily train, showing it is not four calendar days.
+6. Weather grid build issues the measured number of requests (≤ 90), logs each
+   response status, and the artefact's measured size is recorded. Any 429 fails
+   the checkpoint rather than being retried into submission.
+7. Artefact total ≤ 20 MB, and each file's size is recorded in the manifest.
+8. **RailRadar:** either (a) no key, and the checkpoint records "untested" for
+   every RailRadar claim, or (b) a key, and ≤ 5 requests confirm —
+   `/trains/{n}` returns `lat`/`lng` per stop, `/trains/{n}/live?date=` does or
+   does not carry `actualArrival`, and `X-RateLimit-Remaining-Month` is logged
+   before and after. **The §1.2 arrival-delay finding is documentation until
+   this runs.**
+
+*Fallback if HF rate-limits anonymous downloads:* authenticate with a read-only
+HF token, or commit the ten daily files' extract as a fixture. Either way the
+demo must run with the network unplugged.
+
+### U2 — the two new engines (local, no AWS, no deploy)
+
+`scripts/30_checkpoint_U2.py`
+
+**Acceptance criteria**
+
+1. The 12229 / 2026-12-16 report in §1.1 reproduces exactly: 9 stops, arrival
+   delays 50 → 189, the 17-minute recovery at MB identified as recovery, and
+   accumulation and recovery summing to the end-to-end delay.
+2. Unreported stops appear as explicit gaps. An assertion fails if any
+   segment's delay is interpolated across a null.
+3. Weather is matched to each stop's **actual** passage time where reported and
+   its scheduled time otherwise, and the response says which it used per stop.
+4. **No weather value reaches any numeric field.** A test mutates the weather
+   grid to dense fog at every cell-hour and asserts every number in both new
+   responses is bit-identical, and only `warnings` changes. This is the
+   `CLAUDE.md` rule, tested rather than trusted.
+5. `recent` and `historical` blocks are independently computed: a test removes
+   the Tier 1 artefact entirely and asserts `recent` is unchanged and
+   `historical.available` is `false`.
+6. Cancelled, diverted, partially-cancelled and no-record trips are counted in
+   `excluded` and **never** in `trips_considered`.
+7. The `station`/`waypoint` defect is fixed, `sources_failed` is empty on a
+   `/search` with weather present, and a real fog warning is produced for a
+   recorded foggy date. The before/after envelope diff is recorded.
+8. Cold-path timing measured locally: artefact load + one `/recommend` over
+   ≥ 10 candidate trains, reported in seconds. **If it exceeds 8 s, U4's plan
+   must include the timeout change.**
+9. Full regression suite (`00`, `11`–`16`) green, and the four v2 routes
+   byte-identical apart from the fog fix in (7).
+
+### U3 — API and frontend (local, no AWS, no deploy)
+
+`scripts/31_checkpoint_U3.py`
+
+**Acceptance criteria**
+
+1. Three new routes answer under `uvicorn`; all four v2 routes still answer
+   `contract_version: "2.0"` and byte-identically.
+2. New routes accept arbitrary station codes validated against the station
+   master, and reject unknown codes with 422 naming the code.
+3. `observed_success_rate` is a string; a test greps the whole response for any
+   float field that mixes recent and historical evidence and fails if one
+   exists.
+4. The `+` encoding rule holds on every new route: `%2B05%3A30` present, no
+   bare `+`, and the unencoded form refused with 422 — the A5 assertion,
+   re-run against the new query builders in `web/query.js`.
+5. Frontend still has **no build step and no npm dependency**, and
+   `config.js` still equals `aws/amplify/app.json`.
+6. The station-wise delay graph renders from the API's own series, is readable
+   at 375 px, and shows gaps as gaps.
+7. Every weather element on the page carries its fetch timestamp and the words
+   that it is a model forecast, not a measurement, and is not presented as a
+   cause of any delay.
+8. `/recommend` renders a recommendation, the "k of n" phrasing, and the
+   excluded buckets as separate rows.
+
+### U4 — deploy (**requires explicit approval and a pre-deployment report**)
+
+`scripts/32_deploy_U4.py` + `scripts/33_verify_U4.py`
+
+Before anything: the `CLAUDE.md` pre-deployment report — authentication status,
+account plan, remaining credits, active budgets, IAM permissions, proposed
+resources, estimated deployment and monthly cost, overrun scenarios, cleanup
+procedure. Every new object recorded with its teardown command.
+
+**Acceptance criteria**
+
+1. New artefacts in the existing bucket under existing prefixes; **no new
+   bucket, table, function, schedule or role.** Any IAM change derived from the
+   **live** policy, asserted statement by statement, previous version retained
+   as rollback.
+2. Three new routes declared on the existing HTTP API; an undeclared path still
+   404s at the gateway with **no Lambda invoked**; throttle still 5/5.
+3. Deployed responses byte-identical to local for all seven routes.
+4. **The request path still opens no socket.** The A3 test re-run with
+   `socket.socket` raising: every route answers 200.
+5. Cold `/recommend` and cold `/trains/{n}/performance` both complete inside the
+   function timeout, with the measured durations recorded.
+6. CORS unchanged; the Amplify origin still the only non-dev origin.
+7. Cost reported as of deployment, gross and net, with credits before and after.
+8. Teardown verified: the new artefacts' delete commands run in a dry run, and
+   `scripts/27_teardown_a5.py` still subtracts rather than overwrites.
+
+---
+
+## 7. What I am deliberately not doing
+
+- **Email notifications and EventBridge (A7).** Your brief deprioritises them
+  and `CLAUDE.md` says to cut A7 first.
+- **Nationwide Tier 1 history.** The Kaggle config is 368 files with
+  reconstructed arrivals, null reporting flags and no cancellations, and there
+  is **no data at all between Feb and Oct 2026** (VERIFIED §1.1). Building
+  nationwide distributions on it would extend a *validated* engine onto
+  unvalidated data. Feature 4 therefore stays inside the corridor coverage it
+  was validated on — which is what your brief asks for.
+- **Any change to Tier 1 or Tier 2.** Frozen.
+- **RailRadar `/journeys/plan`.** PLAN.md §4 already rejected wrapping it.
+- **Automatic polling of anything.** No scheduler, no background refresh, no
+  retry loop against a metered API.
+
+---
+
+## 8. Open questions — answered 18 Dec 2026
+
+| question | decision |
+| --- | --- |
+| Weather grid resolution | **0.5°**, kept configurable in `config.WX_GRID_DEG`, limitations documented there and printed by the checkpoint |
+| Primary source for recent performance | **Hugging Face.** RailRadar stays optional, for retrospective gap-filling only |
+| Incremental refresh | **required.** The index is one file per collection day and a rerun refetches nothing; *where* the refresh runs is settled before U4 |
+| Tier 1 / Tier 2 | **preserved, untouched** |
+| The weather adapter defect | fixed in **U2**, with full regression |
+| Genuine live reassessment | **a separate integration requirement**, not part of this upgrade |
+| Contract versioning (§3.4) | still open — proposal stands: v2 routes keep `"2.0"`, new routes declare `"3.0"` |
+| Timeout (15 s → 29 s) | still open — decided at U4 on U2's measurement |
+
+---
+
+## 9. U1 result — the data foundation is in place (18 Dec 2026)
+
+`scripts/29_checkpoint_U1.py`: **38 checks green, 4 stated limitations.** Full
+regression suite (`00`, `11`–`16`) green alongside it, **7 of 7, zero failures**.
+
+**Entirely local.** No AWS call, no AWS resource, no upload, no change to the
+deployed stack. Outbound requests went to Hugging Face, `raw.githubusercontent.com`
+and Open-Meteo only, and only because the build script sets
+`GATETIME_ALLOW_FETCH` itself — `gatetime.weather.fetching_allowed()` still
+refuses everywhere else, Lambda included. **RailRadar quota spent: zero.**
+
+### Artefacts
+
+| artefact | size | what it is |
+| --- | --- | --- |
+| `stations.parquet` | 0.35 MB | 9,923 codes → name, lat, lon, source |
+| `weather_grid.parquet` | 1.77 MB | 829 cells × 336 hours, 278,544 rows |
+| `recent/2026-12-08…17.parquet` | 16.97 MB | 10 collection days, 1,565,618 stop rows |
+| **total** | **19.10 MB** | largest single file 1.77 MB |
+
+### Coverage — measured, not targeted
+
+| measure | figure |
+| --- | --- |
+| trains in the index | **10,222** |
+| distinct station codes | **8,606** |
+| runs in the index | **81,625** |
+| completed runs | **75,532** |
+| station codes with coordinates | 8,697 of 9,923 — **87.6%** |
+| stop rows with coordinates | **93.6%** of 1,565,618 |
+| **trains located end to end** | **56.5%** |
+| stops matched to a weather hour (200-run sample) | **92.9%** |
+| arrival / departure delay non-null | **62.4%** of stop rows |
+| stop sequences that are whole runs (seq 1..n) | 99.50% |
+
+Outcome buckets, which the API presents separately and never averages:
+**completed 75,532 · cancelled 2,529 · partially cancelled 1,373 ·
+incomplete 1,126 · not started 518 · diverted 335 · no record 212.**
+
+### Freshness
+
+Newest collection file **2026-12-17**, newest completed run **2026-12-17** —
+**one day behind today**, over a contiguous 10-day window. A rerun **fetched 0
+files and reused 10**, so daily incremental update is demonstrated, not
+asserted.
+
+### Weather
+
+829 cells at 0.5° for 7,582 located stations, fetched in **34 requests** of 25
+coordinates — against a free allowance of 10,000/day. One forecast-host request
+carries past and future, so the grid spans **2026-12-11 00:00 → 2026-12-24
+23:00**: 7 days back for feature 1 and 7 forward for feature 3, from one
+artefact and one model family. Visibility has real dynamic range — **minimum
+40 m**, median 9,360 m — so the fog signal survives the grid.
+
+A typical route's **17 stops collapse to 2 grid cells**, which is what makes one
+fetch serve a whole corridor.
+
+### Two defects this checkpoint found
+
+1. **`groupby().last()` took the last non-null value of each column
+   independently.** A run whose final station never reported was handed an
+   *earlier* station's `actual_arrival` and that station's delay, and scored as
+   completed on evidence from the middle of the route — the same shape of leak
+   this project has already been bitten by twice. Found by U1.3's *constructed*
+   case, which blanks the final arrival of a real completed run and asserts the
+   trip is reclassified. Fixed with `drop_duplicates(keep="last")`, which keeps
+   the row and its nulls. **212 runs moved from `completed` to `no_record`.**
+   The same NaN-skipping trap was fixed in `eligible_trains` and
+   `pair_timetable` before it could bite.
+2. **The "not four calendar days" check was sampling the busiest trains**, which
+   are daily by definition and can only ever span four days. Recomputed over
+   every train: **1,115 of 7,891** trains with four completed trips needed more
+   than four calendar days, the widest spanning **10 days** — train 11754's four
+   most recent completed trips are 16, 14, 12 and 7 December, with one
+   `incomplete` run excluded in between.
+
+### Stated limitations
+
+1. **43.5% of trains have at least one stop with no known coordinate.** Those
+   stops get no weather and must render as gaps — never a neighbour's reading.
+   `datameet` is ~2016 vintage and misses Ahmedabad, so this is staleness, not
+   obscurity. RailRadar `/v1/trains/{number}` would close it at one request per
+   train, cached permanently; that path is built in U2 only if a key exists.
+2. **At 0.5° a cell is ~56 km across**, so two stations up to ~78 km apart can
+   share one reading, and the median located station sits **21.3 km** from the
+   point its weather was read at. A reading describes a stretch of route, never
+   a platform, and the UI must say so.
+3. **No `RAILRADAR_API_KEY` is present**, so every RailRadar claim in §1.2
+   remains documentation rather than behaviour — including the central finding
+   that `/v1/trains/{n}/live?date=` carries no `actualArrival`. Nothing in U1
+   depends on it.
+4. **A rerun that reuses the weather grid does not re-prove the request count.**
+   The 34 requests were measured on the build run; `--verify` issues none and
+   says so rather than implying it re-checked.
+
+### Not yet done, carried into U2
+
+- The `station` / `waypoint` weather-adapter defect is **not** fixed yet. It
+  belongs to U2, per your decision, and `/search` still reports
+  `sources_failed: ["weather"]` until then.
+- Cold-path timing for `/recommend` is a U2 measurement.
+- Genuine live reassessment is a separate integration requirement and is not in
+  scope for U1–U4.

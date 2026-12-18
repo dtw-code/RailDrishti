@@ -42,25 +42,36 @@ def fetch_hourly(
     start: dt.date | None = None,
     end: dt.date | None = None,
     historical: bool = True,
+    extra_params: dict | None = None,
 ) -> pd.DataFrame:
     """Fetch hourly weather for every waypoint in ONE request.
 
     Open-Meteo accepts comma-separated coordinates, so N waypoints cost roughly
     the same as one. Returns a long dataframe: one row per (waypoint, hour).
+
+    `extra_params` is additive and exists for the U1 grid build, which asks the
+    forecast host for `past_days` and `forecast_days` instead of an explicit
+    window — one response then carries both the retrospective hours feature 1
+    needs and the forecast hours feature 3 needs. When either of those is given,
+    `start_date` / `end_date` are omitted: sending both forms makes Open-Meteo
+    answer the explicit window and silently ignore the relative one, which would
+    hand the caller a frame with no future hours in it at all.
     """
     waypoints = waypoints or config.WAYPOINTS
-    start = start or config.WEATHER_START
-    end = end or dt.date.today()
+    extra_params = dict(extra_params or {})
+    relative = {"past_days", "forecast_days"} & set(extra_params)
 
     codes = list(waypoints)
     params = {
         "latitude": ",".join(str(waypoints[c][0]) for c in codes),
         "longitude": ",".join(str(waypoints[c][1]) for c in codes),
-        "start_date": start.isoformat(),
-        "end_date": end.isoformat(),
         "hourly": ",".join(config.HOURLY_VARS),
         "timezone": config.TIMEZONE,
     }
+    if not relative:
+        params["start_date"] = (start or config.WEATHER_START).isoformat()
+        params["end_date"] = (end or dt.date.today()).isoformat()
+    params.update(extra_params)
     url = config.OPEN_METEO_HISTORICAL if historical else config.OPEN_METEO_FORECAST
     payloads = _request(url, params)
 

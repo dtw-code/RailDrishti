@@ -111,3 +111,54 @@ VALID_END = _dt.date(2026, 11, 30)
 # Everything after VALID_END is the December test set.
 
 MIN_RUNS_FOR_VERDICT = 10
+
+# --- upgrade (U1): nationwide coverage -------------------------------------
+#
+# Everything below is ADDITIVE and serves the new routes only. The corridor
+# constants above are untouched and still serve the frozen v2 routes
+# (CLAUDE.md: do not expand the corridor geography).
+
+# Station geography. datameet/railways is CC0 and the only properly-licensed
+# bulk coordinate source found (PLAN.md 3). Note: the file is stations.json,
+# NOT stations.geojson -- the latter 404s. Coordinates are [lon, lat].
+DATAMEET_STATIONS = (
+    "https://raw.githubusercontent.com/datameet/railways/master/stations.json"
+)
+
+# How many collection-days of rail history the recent-performance features hold.
+# A daily train contributes one completed run per collection-day file, so four
+# recent trips need four files; ten gives headroom for trains that do not run
+# every day. Raising this raises the artefact size roughly linearly.
+RECENT_DAYS = 10
+
+# Feature 1's window, and the ceiling the API enforces on `days`.
+PERF_DAYS_DEFAULT = 3
+PERF_DAYS_MAX = 7
+
+# Weather grid, in degrees. Snapping stations onto a grid is what makes one
+# fetch serve every train on a corridor.
+#
+# 0.5 deg (~55 km) is the chosen default: 843 cells nationwide against 2,082 at
+# 0.25 deg, so ~34 requests per build instead of ~84 and roughly a quarter of
+# the artefact. Its LIMITATION is real and must be stated wherever the weather
+# is shown: 55 km is coarser than the ~13-25 km global models Open-Meteo uses
+# over India (ICON, GFS, IFS), so the grid discards detail the model had, and
+# two stations up to ~75 km apart can share one reading. Fog is a local
+# phenomenon — a river valley can sit under 100 m visibility while a cell's
+# centre reads clear — so a cell reading is an indication for a stretch of
+# route, never a measurement at a platform.
+#
+# Configurable on purpose: raising the resolution is a config change plus a
+# rebuild, with no code change anywhere. 0.25 deg is the next step up and was
+# measured at 2,082 cells / 84 requests / ~4x the rows.
+WX_GRID_DEG = 0.5
+
+# Open-Meteo accepts comma-separated coordinates. 25 per request is MEASURED to
+# work (U1); the docs state no maximum, so this is a floor, not a limit.
+WX_BATCH = 25
+
+# One forecast-host request covers past and future, so features 1 and 3 share
+# one artefact. 7 + 7 days keeps a single location inside the "2 weeks" the
+# pricing FAQ uses as its call-counting boundary.
+WX_PAST_DAYS = 7
+WX_FORECAST_DAYS = 7
