@@ -741,3 +741,133 @@ fetch serve a whole corridor.
 - Cold-path timing for `/recommend` is a U2 measurement.
 - Genuine live reassessment is a separate integration requirement and is not in
   scope for U1–U4.
+
+---
+
+## 10. U2 result — both new engines, and the weather defect closed (18 Dec 2026)
+
+`scripts/30_checkpoint_U2.py`: **48 checks green, zero failures, 2 stated
+limitations.** Full regression suite (`00`, `11`–`16`) green, 7 of 7. Local
+only, and run with `GATETIME_OFFLINE=1` so an accidental fetch would raise
+rather than quietly succeed on this machine and fail in Lambda.
+
+### The reference run, reproduced arithmetically
+
+Train 12229, 16 December, LKO → NDLS, nine stops:
+
+| | accumulated | recovered | net |
+| --- | --- | --- | --- |
+| measured | **210.0 min** | **21.0 min** | **189.0 min** |
+
+and `210.0 − 21.0 = 189.0 = 189.0 − 0.0`, the destination's arrival delay less
+the origin's departure delay. The identity closes, so "delay accumulated" and
+"time recovered" are two halves of one fact rather than two estimates. The
+worst stretch is `HRI→SPN` at **+51 min**; the recovery is `RMU→MB` at
+**−17 min**, which is the one the brief's example asks for.
+
+Visibility along that run, matched to each **actual** passage hour: 5,280 m at
+Lucknow, then **160 m at Rampur, 140 m at Moradabad, 80 m at Hapur, 140 m at
+Ghaziabad**, where the delay grew from 141 to 189. Shown beside the delays,
+labelled a forecast model rather than a measurement, and — by the test below —
+incapable of moving any number.
+
+### A warning never changes a number — tested, not trusted
+
+The whole report is rebuilt against a grid mutated to **10 m visibility and
+weather code 45 at every cell-hour**. With the weather fields stripped, the two
+reports are identical; with them kept, the readings differ (160 m → 10 m), so
+the test is not vacuous. The recommender contains no weather key at all.
+
+### Recent and historical, independently computed
+
+Removing the Tier 1 artefact entirely leaves **every recent block byte-identical**
+and the same train recommended; each historical block then says plainly that it
+is absent. A train outside the validated corridor gets `p_miss: null` and
+`coverage: "outside_validated_history"`, never a number. `observed_success_rate`
+is the string `"4 of 4"`. No field named score, combined, weighted, overall or
+composite exists anywhere in the response.
+
+Excluded outcomes are counted in their own buckets and never in
+`trips_considered` — 15127 with one cancellation, 14003 with three and
+therefore **"no completed trips"** rather than a zero.
+
+### Gaps stay gaps
+
+A real run with mid-route reporting gaps (13031, 10 December, 235 unreported
+segments) has the identity **withdrawn** rather than fudged. Blanking one
+arrival on the reference run produces exactly the two segments it touches —
+`SPN→BE` and `BE halt` — and the station stays in the progression series
+carrying a null, so a chart can draw the gap. A terminus's missing departure
+and an origin's missing arrival are classified `structural`, not missing: before
+that distinction existed the identity failed on every complete run.
+
+### Three defects found and fixed
+
+1. **The weather adapter had two layers, not one.** Resolving `station` vs
+   `waypoint` only moved the exception from `KeyError` to `TypeError`: the
+   artefact's timestamps are tz-naive and a journey window is tz-aware. Both are
+   fixed, `/search` now reports `sources_failed: []`, the generic
+   `source_error` notice is gone, and a recorded foggy night (25 Dec 2025)
+   produces a real **severe** fog warning declaring itself a forecast. The
+   defect survived because the T2.4 checkpoint hand-built a frame with a
+   `station` column — the test and the artefact disagreed on the schema and
+   nothing compared them. U2 asserts against the real artefacts, both of them.
+2. **Rebasing a schedule onto `start_date` was wrong for any train boarded
+   mid-route.** 20503 and 20505, the Dibrugarh–New Delhi Rajdhanis, reach
+   Lucknow at stops 23 and 25 — **two days after their own start date** — while
+   the Lucknow→Delhi leg is 7.7 hours. The old rebasing put their arrival two
+   days after the traveller asked to travel, gave a slack of **−26 hours**, and
+   returned a confident "Don't take" for a train that does the leg before lunch.
+   The new engine anchors on the **departure from the traveller's own station**
+   and adds the leg's own duration, so every candidate now shows a 7.7–9.4 h
+   leg. **The same defect is present in the frozen v2 `/search`** — see the
+   decision needed below.
+3. **The weather grid was built eagerly and cost 9.05 s.** A dict of all 278,544
+   (cell, hour) records was materialised at construction, to answer questions
+   about routes touching a median of two cells. Now built one cell at a time:
+   **9.05 s → 0.32 s.**
+
+### Cold-path timing, and the timeout question answered
+
+The request path must not read the whole index — concatenating ten collection
+files is **7.4–16.3 s**, against a function timeout of 15 s, to answer a
+question about one train. `load_for_pair` and `load_for_train` push the
+predicate into the Parquet reader, and are asserted to return **identical**
+answers to the full load.
+
+| path | cold |
+| --- | --- |
+| `/recommend` (10 trains) | **2.69 s** — base artefacts 0.90 s + pair load 1.33 s + assess 0.45 s |
+| `/trains/{n}/performance` (3 journeys) | **2.21 s** |
+
+Both are inside the 8 s bar, so **U4 does not need the 15 s → 29 s timeout
+change.** That open question is closed.
+
+### Stated limitations
+
+1. **These are developer-machine seconds with a warm page cache.** Lambda pulls
+   the artefacts from S3 into `/tmp` on a cold container, so U4 must re-measure
+   there rather than carry these numbers over.
+2. **The corridor weather artefact ends 2026-12-17**, so a v2 `/search` for a
+   later journey date has no forecast hours in its window and shows no fog
+   warning — correctly, rather than by failing. The U1 grid reaches to
+   2026-12-24 and is what the new routes read.
+
+### Decision needed before U3
+
+**The `start_date` rebasing defect exists in the frozen v2 `/search`.**
+`api.engine.candidates` applies a `start_date` day offset, so the two Rajdhanis
+are listed with an arrival two days out and are scored against a negative slack.
+The A5 report saw the symptom — "the Rajdhanis at 13:38 two days later" — and
+read it as a chart-scaling problem, which is why the ruler measures slack rather
+than clock time. It is a wrong number on a public endpoint, not a layout quirk.
+
+Three options, none taken without your say-so:
+
+1. **Fix it in v2.** It changes `/search` numbers for mid-route trains, so the
+   byte-identical assertion is re-baselined and the contract's "frozen" claim
+   takes an explicit, recorded exception.
+2. **Leave v2 as it is** and let `/recommend` be the correct surface, with v2
+   documented as corridor-origin-only.
+3. **Restrict v2's candidate list** to trains whose origin stop is the search
+   origin, which removes the wrong rows without changing any surviving number.

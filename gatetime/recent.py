@@ -53,6 +53,15 @@ COLUMNS = [
 
 KEY = ["train_number", "start_date"]
 
+# What one run of an origin->destination pair looks like. The destination's own
+# arrival is carried, not the final stop's.
+PAIR_COLUMNS = KEY + [
+    "train_name", "category", "status", "origin_code", "dest_code",
+    "origin_seq", "dest_seq", "sched_departure", "sched_arrival",
+    "origin_departure_delay", "dest_actual_arrival", "dest_arrival_delay_min",
+    "dest_arrival_reported",
+]
+
 STATUS_COMPLETED = "completed"
 # Outcomes that are NOT a late train and must never be averaged with one.
 STATUS_EXCLUDED = ("cancelled", "partially_cancelled", "diverted",
@@ -161,17 +170,68 @@ def build_index(days: list[dt.date] | None = None,
     return report
 
 
-def load_days(days: list[dt.date] | None = None,
-              n_days: int | None = None,
-              data_dir: Path | None = None) -> pd.DataFrame:
-    """Read the index back. `n_days` takes the most recent collection days."""
+def _days_to_read(days, n_days, data_dir):
     have = local_days(data_dir)
     if not have:
         raise FileNotFoundError(
             f"{directory(data_dir)} holds no collection files. Build the index "
             f"with scripts/29_checkpoint_U1.py.")
-    if days is None:
-        days = have[-(n_days or config.RECENT_DAYS):]
+    return have[-(n_days or config.RECENT_DAYS):] if days is None else days
+
+
+def _read_filtered(days, filters, data_dir) -> pd.DataFrame:
+    """Read the index with the predicate pushed into the Parquet reader.
+
+    **Why the request path never calls `load_days`.** Concatenating ten
+    collection files is 1.56 million stop rows and MEASURED at 16.3 seconds on
+    a developer machine -- past the Lambda function's whole 15 second timeout,
+    to answer a question about one train or one pair of stations. Pushing the
+    predicate down reads the same files and materialises only the rows that can
+    possibly matter, which U2 measures at a fraction of a second.
+    """
+    frames = []
+    for day in days:
+        path = day_path(day, data_dir)
+        if not path.exists():
+            continue
+        df = pd.read_parquet(path, filters=filters)
+        if len(df):
+            df["collection_day"] = day
+            frames.append(df)
+    if not frames:
+        return pd.DataFrame(columns=COLUMNS + ["collection_day"])
+    out = pd.concat(frames, ignore_index=True)
+    out["start_date"] = pd.to_datetime(out["start_date"]).dt.date
+    return out
+
+
+def load_for_train(train_number: str, days: list[dt.date] | None = None,
+                   n_days: int | None = None,
+                   data_dir: Path | None = None) -> pd.DataFrame:
+    """Every recent stop of ONE train. What the performance report reads."""
+    return _read_filtered(_days_to_read(days, n_days, data_dir),
+                          [("train_number", "==", str(train_number))],
+                          data_dir)
+
+
+def load_for_pair(origin: str, dest: str, days: list[dt.date] | None = None,
+                  n_days: int | None = None,
+                  data_dir: Path | None = None) -> pd.DataFrame:
+    """Stops at two stations only. What the recommender reads.
+
+    Enough for `eligible_trains`, which needs each run's row at the origin and
+    its row at the destination and nothing in between.
+    """
+    codes = [str(origin).strip().upper(), str(dest).strip().upper()]
+    return _read_filtered(_days_to_read(days, n_days, data_dir),
+                          [("station_code", "in", codes)], data_dir)
+
+
+def load_days(days: list[dt.date] | None = None,
+              n_days: int | None = None,
+              data_dir: Path | None = None) -> pd.DataFrame:
+    """Read the index back. `n_days` takes the most recent collection days."""
+    days = _days_to_read(days, n_days, data_dir)
     frames = []
     for day in days:
         p = day_path(day, data_dir)
@@ -338,9 +398,7 @@ def eligible_trains(stops: pd.DataFrame, origin: str, dest: str) -> pd.DataFrame
     dest = str(dest).strip().upper()
     sel = stops[stops["station_code"].isin([origin, dest])]
     if sel.empty:
-        return pd.DataFrame(columns=KEY + [
-            "train_name", "category", "origin_code", "dest_code",
-            "origin_seq", "dest_seq", "sched_departure", "sched_arrival"])
+        return pd.DataFrame(columns=PAIR_COLUMNS)
 
     # keep="first" on whole rows, not groupby().first(): the same NaN-skipping
     # trap _final_stop documents. A station called at twice on one run must
@@ -352,19 +410,29 @@ def eligible_trains(stops: pd.DataFrame, origin: str, dest: str) -> pd.DataFrame
     j = o.merge(d, on=KEY, suffixes=("_org", "_dst"))
     j = j[j["seq_dst"] > j["seq_org"]]
     if j.empty:
-        return pd.DataFrame(columns=KEY + [
-            "train_name", "category", "origin_code", "dest_code",
-            "origin_seq", "dest_seq", "sched_departure", "sched_arrival"])
+        return pd.DataFrame(columns=PAIR_COLUMNS)
 
     out = j.rename(columns={
         "train_name_org": "train_name", "category_org": "category",
+        "status_org": "status",
         "station_code_org": "origin_code", "station_code_dst": "dest_code",
         "seq_org": "origin_seq", "seq_dst": "dest_seq",
         "scheduled_departure_org": "sched_departure",
         "scheduled_arrival_dst": "sched_arrival",
+        "departure_delay_min_org": "origin_departure_delay",
+        # The delay that decides a deadline is the one at the TRAVELLER's
+        # destination, which is often mid-route. Carrying the final stop's
+        # delay instead would answer a question about a city they are not
+        # getting off in.
+        "actual_arrival_dst": "dest_actual_arrival",
+        "arrival_delay_min_dst": "dest_arrival_delay_min",
+        "arrival_reported_dst": "dest_arrival_reported",
     })
-    cols = KEY + ["train_name", "category", "origin_code", "dest_code",
-                  "origin_seq", "dest_seq", "sched_departure", "sched_arrival"]
+    cols = KEY + ["train_name", "category", "status", "origin_code",
+                  "dest_code", "origin_seq", "dest_seq", "sched_departure",
+                  "sched_arrival", "origin_departure_delay",
+                  "dest_actual_arrival", "dest_arrival_delay_min",
+                  "dest_arrival_reported"]
     return out[cols].sort_values(["train_number", "start_date"]).reset_index(drop=True)
 
 

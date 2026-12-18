@@ -83,22 +83,72 @@ def cache_key(kind: str, *parts: Any) -> str:
     return ":".join(["gt", kind, *[str(p) for p in parts]])
 
 
+# The column that names a place in an hourly weather frame. There is more than
+# one spelling in this project and that is exactly how the defect below
+# survived: `gatetime.weather` emits `waypoint`, the U1 national grid emits
+# `cell`, and this module was written against `station`. One resolver, so the
+# producers and this consumer can never silently disagree again.
+STATION_COLUMNS = ("station", "waypoint", "station_code", "cell")
+
+
+def _as_ist(times: pd.Series) -> pd.Series:
+    """Put an hourly index on the same clock as a journey window.
+
+    **The defect's second layer.** Once the column name was resolved, the
+    comparison itself raised `TypeError`: `weather_hourly.parquet` stores
+    tz-NAIVE timestamps while a journey window is tz-aware, and pandas refuses
+    to compare the two. The adapter caught that exactly as it had caught the
+    KeyError, so the symptom was unchanged and only the exception type in
+    `detail` moved. Naive hours are IST by construction — every fetch asks
+    Open-Meteo for `timezone=Asia/Kolkata`, and India has no DST — so localising
+    is a statement of what the data already is, not a conversion.
+    """
+    if getattr(times.dt, "tz", None) is None:
+        return times.dt.tz_localize(IST)
+    return times.dt.tz_convert(IST)
+
+
+def station_column(weather: pd.DataFrame) -> str:
+    """Which column names the place, in whichever frame we were handed.
+
+    **The defect this exists to close.** `fog_warnings` read
+    `weather["station"]`; `weather_hourly.parquet` has `waypoint`. Every
+    `/search` therefore raised `KeyError`, `build_context`'s adapter caught it,
+    and the response carried `sources_failed: ["weather"]` and a generic
+    `source_error` notice INSTEAD OF A FOG WARNING -- so the project's headline
+    signal was never once shown to a user. It survived because the T2.4
+    checkpoint hand-built a frame with a `station` column: the test and the
+    artefact disagreed on the schema and nothing compared them. U2 asserts
+    against the real artefact.
+    """
+    for name in STATION_COLUMNS:
+        if name in weather.columns:
+            return name
+    raise KeyError(
+        f"no station column in the weather frame; expected one of "
+        f"{STATION_COLUMNS}, got {sorted(weather.columns)[:8]}")
+
+
 def fog_warnings(weather: pd.DataFrame, waypoints: list[str],
                  window_start: pd.Timestamp, window_end: pd.Timestamp,
                  now: pd.Timestamp,
                  max_age_min: int | None = None) -> list[Warning]:
     """Forecast fog / low visibility, restricted to the route and journey time.
 
-    `weather` is the hourly frame from gatetime.weather (needs station, time,
-    visibility, weather_code).
+    `weather` is an hourly frame needing `time`, `visibility`, `weather_code`
+    and a place column — see `station_column` for which names are accepted and
+    for the defect that made this resolver necessary.
     """
     out: list[Warning] = []
     if weather is None or weather.empty:
         return out
     max_age = max_age_min or DEFAULT_MAX_AGE_MIN[FORECAST]
 
-    w = weather[weather["station"].isin(waypoints)].copy()
-    w["time"] = pd.to_datetime(w["time"])
+    col = station_column(weather)
+    w = weather[weather[col].isin(waypoints)].copy()
+    if col != "station":
+        w = w.rename(columns={col: "station"})
+    w["time"] = _as_ist(pd.to_datetime(w["time"]))
     # Requirement 4: only this route, only this journey's hours.
     w = w[(w["time"] >= window_start) & (w["time"] <= window_end)]
     if w.empty:

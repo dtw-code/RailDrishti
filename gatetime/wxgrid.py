@@ -166,25 +166,69 @@ def load(directory: Path | None = None, flags: bool = True) -> pd.DataFrame:
 
 
 class Grid:
-    """Hour-resolution lookup by (cell, hour). No pandas at request time."""
+    """Hour-resolution lookup by (cell, hour), materialised one cell at a time.
+
+    **Why lazily.** The eager version built a dict of every (cell, hour) record
+    at construction: MEASURED at **9.05 s for 278,544 rows**, which was most of
+    a 12 s cold path on a function whose whole timeout is 15 s — to answer a
+    question about a route that touches a median of 2 cells. The frame is kept
+    as it is, grouped once into row ranges, and a cell's hours are turned into
+    records only when something asks for that cell. A national artefact then
+    costs a national artefact's memory and a route's worth of work.
+    """
 
     def __init__(self, frame: pd.DataFrame, deg: float | None = None):
         self.deg = deg or config.WX_GRID_DEG
-        self.n_cells = int(frame["cell"].nunique()) if len(frame) else 0
         self.n_rows = len(frame)
+        if not self.n_rows:
+            self.n_cells = 0
+            self.first_hour = self.last_hour = None
+            self._frame = frame
+            self._ranges: dict[str, tuple[int, int]] = {}
+            self._cells: dict[str, dict] = {}
+            return
+
         t = pd.to_datetime(frame["time"])
         # Naive local hours: Open-Meteo is asked for Asia/Kolkata and India has
         # no DST, so the hour key is unambiguous. Comparing a tz-aware stop time
         # against a naive grid hour is the bug this normalisation prevents.
-        self._hours = (t.dt.tz_localize(None) if getattr(t.dt, "tz", None)
-                       is not None else t).dt.floor("h")
-        self.first_hour = self._hours.min() if self.n_rows else None
-        self.last_hour = self._hours.max() if self.n_rows else None
-        cols = [c for c in frame.columns if c not in ("cell", "time")]
-        self._table: dict[tuple[str, pd.Timestamp], dict] = {}
-        for key, row in zip(zip(frame["cell"], self._hours),
-                            frame[cols].to_dict("records")):
-            self._table[key] = row
+        hours = (t.dt.tz_localize(None) if getattr(t.dt, "tz", None)
+                 is not None else t).dt.floor("h")
+        f = frame.assign(_hour=hours.values).sort_values(["cell", "_hour"])
+        f = f.reset_index(drop=True)
+        self._frame = f
+        self.first_hour = f["_hour"].min()
+        self.last_hour = f["_hour"].max()
+
+        # Contiguous row range per cell, from one sorted pass.
+        codes = f["cell"].to_numpy()
+        starts = {}
+        prev, lo = None, 0
+        for i, c in enumerate(codes):
+            if c != prev:
+                if prev is not None:
+                    starts[prev] = (lo, i)
+                prev, lo = c, i
+        starts[prev] = (lo, len(codes))
+        self._ranges = starts
+        self.n_cells = len(starts)
+        self._cells: dict[str, dict] = {}
+
+    def _cell(self, cell: str) -> dict:
+        """That cell's hours as records, built once and kept."""
+        hit = self._cells.get(cell)
+        if hit is not None:
+            return hit
+        span = self._ranges.get(cell)
+        if span is None:
+            self._cells[cell] = {}
+            return self._cells[cell]
+        lo, hi = span
+        block = self._frame.iloc[lo:hi]
+        cols = [c for c in block.columns if c not in ("cell", "time", "_hour")]
+        built = dict(zip(block["_hour"], block[cols].to_dict("records")))
+        self._cells[cell] = built
+        return built
 
     def at(self, lat: float, lon: float, when) -> dict | None:
         """The reading for the hour a train passed a point, or None."""
@@ -193,7 +237,7 @@ class Grid:
         ts = pd.Timestamp(when)
         if ts.tzinfo is not None:
             ts = ts.tz_localize(None)
-        return self._table.get((cell_id(lat, lon, self.deg), ts.floor("h")))
+        return self._cell(cell_id(lat, lon, self.deg)).get(ts.floor("h"))
 
     def covers(self, when) -> bool:
         if self.first_hour is None or when is None or pd.isna(when):
