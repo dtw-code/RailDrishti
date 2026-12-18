@@ -244,6 +244,64 @@ check("CORS stays owned by the gateway alone",
       GATEWAY["environment"]["GATETIME_ALLOWED_ORIGINS"] == "",
       "GATETIME_ALLOWED_ORIGINS empty, so FastAPI adds no header")
 
+# --------------------------------------------------------------------------
+section("7b. the cost story, and the permissions behind it")
+# --------------------------------------------------------------------------
+
+cost = json.dumps(APP["cost"])
+check("Amplify is treated as consuming credits, not as free",
+      APP["cost"]["assume_credits_are_consumed"] is True
+      and APP["cost"]["expected_monthly_usd"] is None,
+      "no twelve-month free tier is claimed")
+check("the account's real plan is named, not the legacy assumption",
+      "six-month FREE plan" in cost and "GetFreeTierUsage" in cost,
+      "A3's finding, applied here")
+check("nothing subscribes or upgrades", APP["plan"]["no_paid_subscription"]
+      and APP["platform"] == "WEB", "platform WEB, never WEB_COMPUTE")
+
+amplify_policy = json.loads(
+    (ROOT / "aws" / "iam" / "gatetime-amplify-policy.json").read_text("utf-8"))
+granted = [a for st in amplify_policy["Statement"] if st["Effect"] == "Allow"
+           for a in st["Action"]]
+denied = [a for st in amplify_policy["Statement"] if st["Effect"] == "Deny"
+          for a in st["Action"]]
+check("the Amplify grant is an action list, never amplify:*",
+      "amplify:*" not in granted and len(granted) == 11,
+      f"{len(granted)} actions")
+check("it grants nothing outside Amplify",
+      all(a.startswith("amplify:") for a in granted + denied))
+check("the billable and outward-facing surfaces are denied",
+      {"amplify:UpdateApp", "amplify:StartJob", "amplify:CreateDomainAssociation",
+       "amplify:CreateBackendEnvironment"} <= set(denied),
+      "UpdateApp denied, so WEB cannot become WEB_COMPUTE")
+scoped = [st for st in amplify_policy["Statement"]
+          if st.get("Resource", "*") != "*"]
+check("everything the service can scope is scoped to this account's apps",
+      all("amplify:*:801356803040:apps/*" in st["Resource"] for st in scoped)
+      and len(scoped) == 2 and len(granted) == 11,
+      "CreateApp and ListApps have no resource type in the service "
+      "authorization reference")
+check("the tag gate is on both creation and management",
+      any("aws:RequestTag/Project" in json.dumps(st.get("Condition", {}))
+          for st in amplify_policy["Statement"])
+      and any("aws:ResourceTag/Project" in json.dumps(st.get("Condition", {}))
+              for st in amplify_policy["Statement"]))
+
+deploy_src = (ROOT / "scripts" / "25_deploy_a5.py").read_text("utf-8")
+check("the deploy tags the app AND the branch",
+      deploy_src.count("tags=TAGS") == 2,
+      "a branch does not inherit its app's tags, and CreateDeployment "
+      "is gated on the branch's own")
+
+teardown_src = (ROOT / "scripts" / "27_teardown_a5.py").read_text("utf-8")
+check("teardown subtracts the origin instead of replacing the config",
+      "k != \"AllowOrigins\"" in teardown_src
+      and "--cors-configuration" not in APP["teardown"]["script"]
+      and APP["teardown"]["script"].endswith("27_teardown_a5.py --apply"),
+      "every other CORS field is read live and written back unchanged")
+check("teardown refuses to leave AllowOrigins empty",
+      "would leave AllowOrigins empty" in teardown_src)
+
 if "--deployed" not in sys.argv:
     limitation("the hosted app is not checked",
                "run with --deployed once the Amplify app exists")
@@ -297,9 +355,12 @@ else:
           'src="query.js"' in body and "Assess the trains" in body)
     served_cfg = urllib.request.urlopen(
         origin + "/config.js", timeout=30).read().decode("utf-8")
+    served_default = re.findall(r'DEPLOYED\s*=\s*"([^"]+)"', served_cfg)
     check("the served config points at the deployed gateway",
-          API_BASE in served_cfg and "localhost" not in
-          served_cfg.split("LOCAL_HOSTS")[0], API_BASE)
+          served_default == [API_BASE], str(served_default))
+    check("the served bundle is byte-identical to the checked one",
+          served_cfg.replace("\r\n", "\n")
+          == config.replace("\r\n", "\n"), f"{len(served_cfg)} bytes")
 
     cors = gw.get_api(ApiId=API_ID)["CorsConfiguration"]
     check("the gateway allows exactly this origin",
@@ -311,12 +372,54 @@ else:
           set(cors["AllowMethods"]) == {"GET", "OPTIONS"},
           ", ".join(sorted(cors["AllowMethods"])))
 
+    # From ListApps, which already returns tags: ListTagsForResource is not
+    # granted, because nothing needs it and the narrowed policy grants only
+    # what is used.
+    tags = app.get("tags", {})
+    check("the app carries the tag its own IAM policy gates on",
+          tags.get("Project") == "GateTime", json.dumps(tags))
+    btags = br.get("tags", {})
+    check("so does the branch, which does not inherit it",
+          btags.get("Project") == "GateTime", json.dumps(btags))
+    check("the app is static, not an SSR compute app",
+          app["platform"] == "WEB", app["platform"])
+
+    iam = boto3.Session(profile_name=PROFILE, region_name=REGION).client("iam")
+    att = {p["PolicyName"] for p in iam.list_attached_role_policies(
+        RoleName="GateTimeDeployRole")["AttachedPolicies"]}
+    check("the narrowed Amplify policy is what is attached",
+          "GateTimeAmplifyHostingPolicy" in att, ", ".join(sorted(att)))
+    dp = f"arn:aws:iam::{ACCOUNT}:policy/GateTimeDeployPolicy"
+    import urllib.parse as _up
+    dv = iam.get_policy(PolicyArn=dp)["Policy"]["DefaultVersionId"]
+    ddoc = iam.get_policy_version(PolicyArn=dp, VersionId=dv)["PolicyVersion"]["Document"]
+    if isinstance(ddoc, str):
+        ddoc = json.loads(_up.unquote(ddoc))
+    def _acts(st):
+        raw = st.get("Action", st.get("NotAction", []))
+        return raw if isinstance(raw, list) else [raw]
+    grants = [a for st in ddoc["Statement"] if st["Effect"] == "Allow"
+              for a in _acts(st)]
+    denies = [a for st in ddoc["Statement"] if st["Effect"] == "Deny"
+              for a in _acts(st)]
+    check("the deploy policy grants no amplify action at all",
+          not any(str(a).startswith("amplify") for a in grants),
+          f"default {dv}")
+    check("it still DENIES amplify outside the region",
+          any(str(a).startswith("amplify") for a in denies),
+          "DenyOutsideSydney names amplify:* among the services it denies")
+    versions = [v["VersionId"] for v in iam.list_policy_versions(
+        PolicyArn=dp)["Versions"]]
+    check("the previous version is retained as the rollback target",
+          "v8" in versions and dv != "v8", ", ".join(versions))
+
     limitation("a CORS preflight is not proven from a real browser origin here",
                "urllib sends no Origin header that the gateway would honour; "
                "verified in a browser and recorded in PLAN.md")
     limitation("Amplify serving is not capped",
-               "free tier is 15 GB/month for 12 months, not a spending cap; "
-               "the app is deleted after submission")
+               "this account has no twelve-month free tier; serving draws "
+               "credits and scales with traffic. The app is deleted after "
+               "submission")
 
 print(f"\n{'OK' if ok else 'FAILED'}: {checks} checks, "
       f"{len(limitations)} stated limitation(s)")

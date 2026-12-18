@@ -56,16 +56,43 @@
     "Never '*'."
   ],
   "cost": {
-    "expected_monthly_usd": 0.0,
+    "expected_monthly_usd": null,
+    "assume_credits_are_consumed": true,
     "_comment": [
-      "Amplify Hosting free tier: 15 GB served and 5 GB stored per month for",
-      "12 months. This is ~30 KB of static files behind a demo. Build minutes",
-      "cannot be billed because there is no build. Not a spending cap: serving",
-      "scales with whatever traffic the public URL receives."
+      "NOT free. The twelve-month free tier this project once assumed does",
+      "not exist on this account: it was created on 2026-12-17, after the",
+      "15 July 2025 change, so it is on the six-month FREE plan with a credit",
+      "balance, and GetFreeTierUsage returns zero entries. A3 established",
+      "that for API Gateway; the same correction applies here.",
+      "Amplify Hosting is therefore billed -- roughly $0.15 per GB served and",
+      "$0.023 per GB-month stored -- and settled against the remaining",
+      "credits, which expire 2027-06-17. At ~21 KB a page load the amounts",
+      "are small, but they are consumption, not an allowance, and nothing",
+      "caps them. No build minutes can be billed because there is no build.",
+      "Account-specific free-tier eligibility has NOT been verified for",
+      "Amplify and is not assumed."
     ]
   },
-  "teardown": [
-    "aws amplify delete-app --app-id <appId> --region ap-southeast-2 --profile gatetime",
-    "aws apigatewayv2 update-api --api-id kh1qigfraj --cors-configuration AllowOrigins=http://localhost:5173,http://127.0.0.1:5173,AllowMethods=GET,OPTIONS,AllowHeaders=content-type,MaxAge=300 --region ap-southeast-2 --profile gatetime"
-  ]
+  "plan": {
+    "no_paid_subscription": true,
+    "_comment": [
+      "platform WEB, never WEB_COMPUTE: a static site, with no SSR compute to",
+      "bill. Nothing here subscribes to anything or changes the account plan,",
+      "and the deploy role is explicitly denied UpdateApp, which is the call",
+      "that could switch the platform to WEB_COMPUTE after the fact."
+    ]
+  },
+  "teardown": {
+    "script": "py -3.11 scripts\\27_teardown_a5.py --apply",
+    "_comment": [
+      "A script, not a CLI one-liner, because the CORS half must SUBTRACT the",
+      "Amplify origin from whatever is live at the time. The one-liner this",
+      "file used to carry passed a full --cors-configuration, which would",
+      "have overwritten AllowMethods, AllowHeaders, MaxAge and any origin",
+      "added since with values typed here -- the same mistake, in a different",
+      "place, as typing an IAM policy from a stale copy.",
+      "Removes: the Amplify app (which takes its branch and deployments with",
+      "it), and exactly one entry from the gateway's AllowOrigins."
+    ]
+  }
 }

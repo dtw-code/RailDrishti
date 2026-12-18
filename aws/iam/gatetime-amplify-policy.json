@@ -1,0 +1,70 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateOnlyTaggedGateTimeResources",
+      "Effect": "Allow",
+      "Action": [
+        "amplify:CreateApp",
+        "amplify:CreateBranch",
+        "amplify:TagResource"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "GateTime"
+        }
+      }
+    },
+    {
+      "Sid": "ListAppsToFindOurOwn",
+      "Effect": "Allow",
+      "Action": [
+        "amplify:ListApps"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ManageOnlyGateTimeTaggedApps",
+      "Effect": "Allow",
+      "Action": [
+        "amplify:GetApp",
+        "amplify:DeleteApp",
+        "amplify:GetBranch"
+      ],
+      "Resource": "arn:aws:amplify:*:801356803040:apps/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "GateTime"
+        }
+      }
+    },
+    {
+      "Sid": "DeployToAndReadOurApps",
+      "Effect": "Allow",
+      "Action": [
+        "amplify:ListBranches",
+        "amplify:GetJob",
+        "amplify:CreateDeployment",
+        "amplify:StartDeployment"
+      ],
+      "Resource": "arn:aws:amplify:*:801356803040:apps/*"
+    },
+    {
+      "Sid": "DenyAmplifyBillableAndSensitiveFeatures",
+      "Effect": "Deny",
+      "Action": [
+        "amplify:UpdateApp",
+        "amplify:UpdateBranch",
+        "amplify:StartJob",
+        "amplify:CreateBackendEnvironment",
+        "amplify:CreateDomainAssociation",
+        "amplify:UpdateDomainAssociation",
+        "amplify:CreateWebHook",
+        "amplify:AssociateWebACL",
+        "amplify:GenerateAccessLogs"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

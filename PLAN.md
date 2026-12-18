@@ -1782,7 +1782,9 @@ Four statements carry forward, each a limit on what the A4 evidence supports:
 - **Pass:** public HTTPS URL loads, a search completes end to end, usable at
   375 px width.
 - **Fail:** API URL hard-coded to localhost in the built bundle.
-- **Cost:** free tier covers demo traffic. **Delete the app after submission.**
+- **Cost:** ~~free tier covers demo traffic~~ — **wrong for this account**, the
+  same legacy assumption A3 corrected. Amplify serving draws credits. **Delete
+  the app after submission.**
 
 #### A5 (part 1) — the frontend, built and checked before anything is hosted
 (18 Dec 2026)
@@ -1847,6 +1849,130 @@ overflows.
   and that the single-header rule holds; it is not evidence about the hosted
   origin.
 
+#### A5 result — the frontend is public (18 Dec 2026)
+
+    https://main.d2vbo4qpzl7vgt.amplifyapp.com
+
+`gatetime-web`, app id `d2vbo4qpzl7vgt`, ap-southeast-2: platform **WEB**,
+**no Git provider**, auto-build off, no basic auth, branch `main` (PRODUCTION),
+five files and 21.5 KB uploaded as deployment `0000000001`. There is no build,
+so no build minutes exist to bill.
+
+`scripts/24_checkpoint_A5.py --deployed`: **77 checks green, two stated
+limitations.** `scripts/28_verify_a5.py`: **50 checks green, four stated
+limitations.** Local suite `00`, `11`–`16` green.
+
+| deployed | |
+| --- | --- |
+| app | `gatetime-web` / `d2vbo4qpzl7vgt`, platform WEB, tagged `Project=GateTime` |
+| branch | `main`, PRODUCTION, auto-build **off**, tagged separately |
+| bundle | 5 files, served byte-identical to the repository, `X-Frame-Options: DENY`, `nosniff`, `no-referrer` |
+| CORS | gateway `AllowOrigins` now 3: the two dev origins **plus** `https://main.d2vbo4qpzl7vgt.amplifyapp.com` |
+| cost | **$0.00** month to date, gross and net |
+
+##### Five corrections demanded before deployment, and what each cost
+
+**1. `amplify:*` is gone.** `GateTimeAmplifyHostingPolicy` grants **eleven
+named actions** and denies nine. It was derived from the live v8 document, and
+`GateTimeDeployPolicy` **v9** is that document with the `FrontendHosting`
+statement removed and **every other statement byte-identical** — asserted
+statement by statement before it was sent, and re-read from IAM afterwards.
+**v8 is retained**, so the rollback is `--rollback`: detach the new policy, set
+v8 default.
+
+A second policy rather than one larger document because **v8 was already 5,418
+of the 6,144 characters a managed policy may hold** and the narrow grant does
+not fit in the 726 that remain. The assertion that caught this was my own size
+check, before anything was applied.
+
+**The documentation's resource table is not what the service enforces.** Three
+calls were denied in turn, and each AccessDenied message named a resource the
+table does not mention:
+
+| call | documented | what the service actually evaluated |
+| --- | --- | --- |
+| `GetBranch` | `branches*` | the branch — but on a branch that does not exist yet there are no tags, so a `ResourceTag` condition can never hold. Existence is now probed with `ListBranches` |
+| `ListBranches` | `apps*` | `apps/<id>/branches/*`, a collection with no tags |
+| `CreateDeployment` | `branches*` | `apps/<id>/branches/main/deployments/*`, likewise |
+
+So the tag gate sits where tags exist — `GetApp`, `DeleteApp`, `GetBranch` —
+and the sub-collection calls are scoped by ARN alone. **A branch does not
+inherit its app's tags**, so the deploy tags the branch too; without that,
+`CreateDeployment` is denied by the project's own condition. `DeleteApp`
+against an untagged app simulates as denied, which is the point of the whole
+exercise.
+
+**2. The twelve-month free tier does not exist here either.** A3 established
+it for API Gateway; `GetFreeTierUsage` still returns **zero entries**. Amplify
+Hosting is therefore **consumption against the credit balance** — roughly
+$0.15/GB served, $0.023/GB-month stored — not an allowance. `app.json` records
+`expected_monthly_usd: null` and `assume_credits_are_consumed: true`, and the
+checkpoint fails if that wording returns to "free".
+
+**3. Nothing subscribes or upgrades.** Platform is **WEB**, never
+`WEB_COMPUTE`, and the deploy role is now explicitly denied `amplify:UpdateApp`
+— the one call that could convert a static site into an SSR compute app after
+the fact — along with `UpdateBranch`, `StartJob` and `CreateBackendEnvironment`.
+
+**4. Teardown subtracts; it does not overwrite.** The one-line
+`aws apigatewayv2 update-api --cors-configuration ...` this plan used to carry
+would have replaced `AllowMethods`, `AllowHeaders`, `MaxAge` and any origin
+added since with values typed from this repository — the A4 mistake in a
+different place. `scripts/27_teardown_a5.py` reads the live configuration,
+removes **exactly** the Amplify origin, writes every other field back as it
+found it, asserts afterwards that none of them moved, and refuses to leave
+`AllowOrigins` empty.
+
+##### What the hosted site does, proven rather than assumed
+
+- **All four routes answer from the deployed gateway**: `/health`, `/search`
+  (12 trains, 1.8 s), `/reassess`, `/replay` — each declaring contract v2.0.
+- **Prediction parity is exact.** The hosted answer was compared with the local
+  frozen Tier 1 engine for the same query: **12/12 trains identical** in
+  `p_miss`, `verdict`, `status` and `slack_min`, in the same order, with a null
+  probability still null on the wire.
+- **The deadline survives the trip.** The browser's own request, read back from
+  the hosted page's performance entries, carries
+  `deadline=2026-12-20T09%3A00%3A00%2B05%3A30` cross-origin in 864 ms. The
+  unencoded form is refused with 422 rather than silently answering a question
+  about a different hour.
+- **CORS is the gateway's, and it is narrow.** A preflight from the Amplify
+  origin returns **204 with that exact origin**; one from
+  `https://evil.example.com` returns **no allow-origin header at all**; the
+  real GET carries exactly one. A 422 body is readable cross-origin too, which
+  is what lets the page show the API's own words.
+- **Fog replay**: 2025-12-25 returns the three recorded runs, worst **547
+  minutes late**, with the response saying plainly that it is a replay of
+  recorded outcomes and not a prediction. A date with no runs is a clean 404.
+- **Loading and error states**: the button disables and the page says
+  "Checking recorded arrivals for 2026-12-20…"; submitting without a date
+  shows "Pick a date and the time you need to be there." and makes no request.
+- **375 px**: `document.documentElement.scrollWidth === 375`, no horizontal
+  overflow, 12 trains rendered, verdict stacked under the train name.
+- **No credential anywhere**: nothing credential-shaped in the hosted bundle,
+  the only header sent is `accept`, the function's environment holds no key,
+  and `/health` names no ARN or account id.
+- **Nothing unnecessary exists**: one Lambda, one HTTP API, one Amplify app,
+  one bucket, one log group — all GateTime's.
+- **The guardrails are as A0–A4 left them**: throttle 5/5, access logging off,
+  DynamoDB on-demand with TTL and a 10/10 ceiling, logs at 7-day retention, no
+  VPC, both budgets in place at $0.00 spend.
+
+**Not met, stated rather than reclassified:**
+- **The `404-200` rewrite keeps the 404.** An unknown path serves GateTime's
+  own `index.html`, but with status 404. The page has no client-side routes, so
+  nothing depends on it, and `UpdateApp` is denied by design — changing the
+  rule would mean recreating the app and changing the public URL.
+- **Lambda still has no reserved concurrency.** Impossible on this account, as
+  A2 found: the ceiling is 10 for the whole account and AWS refuses any
+  reservation leaving fewer than 10 unreserved. The account ceiling is the cap,
+  and the check now asserts it has not been raised.
+- **Cost Explorer lags up to 24 hours**, so today's Amplify usage may not
+  appear in the $0.00 yet.
+- **Nothing here caps spend.** A throttle bounds a rate, a budget alerts,
+  credits settle a bill afterwards. **Delete the app after submission:**
+  `py -3.11 scripts\27_teardown_a5.py --apply`.
+
 #### A6 · CloudWatch — monitoring and logging
 - **Depends on:** A2.
 - **Deliverable:** structured JSON logs per request (route, latency, cache
@@ -1879,8 +2005,10 @@ with A2/A3; A7 is optional. **Target A0–A3 before Saturday lunch**, since A2 i
 the step most likely to stall (Docker, IAM, packaging). The CloudShell fallback
 in §8D stays the escape hatch.
 
-**Teardown after submission:** delete the Amplify app, then `sam delete`. The
-budget alarm stays as the backstop.
+**Teardown after submission:** `py -3.11 scripts\27_teardown_a5.py --apply`
+(deletes the Amplify app and subtracts its origin from the gateway's live CORS
+list), then `sam delete`. The budget alarm stays as the backstop, and it
+alerts rather than prevents.
 
 #### A0 result — the region was decided by the account, not by preference (18 Dec 2026)
 

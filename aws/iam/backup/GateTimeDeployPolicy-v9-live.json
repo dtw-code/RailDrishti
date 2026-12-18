@@ -1,0 +1,289 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ServerlessCompute",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:CreateFunction",
+        "lambda:UpdateFunctionCode",
+        "lambda:UpdateFunctionConfiguration",
+        "lambda:DeleteFunction",
+        "lambda:GetFunction",
+        "lambda:ListFunctions",
+        "lambda:InvokeFunction",
+        "lambda:AddPermission",
+        "lambda:RemovePermission",
+        "lambda:PutFunctionConcurrency",
+        "lambda:TagResource",
+        "lambda:ListTags",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetFunctionConcurrency",
+        "lambda:GetPolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "HttpApiCreateTaggedOnly",
+      "Effect": "Allow",
+      "Action": "apigateway:POST",
+      "Resource": [
+        "arn:aws:apigateway:ap-southeast-2::/apis",
+        "arn:aws:apigateway:ap-southeast-2::/tags/arn%3Aaws%3Aapigateway%3Aap-southeast-2%3A%3A%2Fv2%2Fapis%2F*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "GateTime"
+        }
+      }
+    },
+    {
+      "Sid": "HttpApiRead",
+      "Effect": "Allow",
+      "Action": "apigateway:GET",
+      "Resource": [
+        "arn:aws:apigateway:ap-southeast-2::/apis",
+        "arn:aws:apigateway:ap-southeast-2::/apis/*"
+      ]
+    },
+    {
+      "Sid": "HttpApiManageSubResources",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:POST",
+        "apigateway:PATCH",
+        "apigateway:DELETE"
+      ],
+      "Resource": "arn:aws:apigateway:ap-southeast-2::/apis/*"
+    },
+    {
+      "Sid": "DenyApiGatewayEverythingButHttpApis",
+      "Effect": "Deny",
+      "NotResource": [
+        "arn:aws:apigateway:ap-southeast-2::/apis",
+        "arn:aws:apigateway:ap-southeast-2::/apis/*",
+        "arn:aws:apigateway:ap-southeast-2::/tags/arn%3Aaws%3Aapigateway%3Aap-southeast-2%3A%3A%2Fv2%2Fapis%2F*"
+      ],
+      "Action": "apigateway:*"
+    },
+    {
+      "Sid": "DenyApiGatewayBillableAndSensitiveFeatures",
+      "Effect": "Deny",
+      "Action": [
+        "apigateway:SetWebACL",
+        "apigateway:AddCertificateToDomain",
+        "apigateway:UpdateRestApiPolicy",
+        "apigateway:CreateAccessAssociation",
+        "apigateway:UpdateDomainNamePolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DynamoOnDemandOnly",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:CreateTable",
+        "dynamodb:DeleteTable",
+        "dynamodb:DescribeTable",
+        "dynamodb:ListTables",
+        "dynamodb:UpdateTimeToLive",
+        "dynamodb:DescribeTimeToLive",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:Query",
+        "dynamodb:TagResource"
+      ],
+      "Resource": "arn:aws:dynamodb:ap-southeast-2:801356803040:table/gatetime-*"
+    },
+    {
+      "Sid": "ArtefactStorage",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:DeleteBucket",
+        "s3:ListBucket",
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:PutLifecycleConfiguration",
+        "s3:GetLifecycleConfiguration",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:PutBucketTagging",
+        "s3:GetBucketTagging",
+        "s3:PutEncryptionConfiguration",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetBucketPolicy",
+        "s3:GetBucketLocation",
+        "s3:AbortMultipartUpload",
+        "s3:ListBucketMultipartUploads"
+      ],
+      "Resource": [
+        "arn:aws:s3:::gatetime-*",
+        "arn:aws:s3:::gatetime-*/*"
+      ]
+    },
+    {
+      "Sid": "LogsWithShortRetention",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:PutRetentionPolicy",
+        "logs:DescribeLogGroups",
+        "logs:DescribeLogStreams",
+        "logs:GetLogEvents",
+        "logs:DeleteLogGroup",
+        "logs:TagResource",
+        "logs:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "PassRoleToLambdaOnly",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::801356803040:role/GateTimeLambdaExecutionRole",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "lambda.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "ReadOnlyCostVisibility",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListAllMyBuckets",
+        "ce:GetCostAndUsage",
+        "budgets:ViewBudget",
+        "budgets:DescribeBudgets",
+        "freetier:GetFreeTierUsage",
+        "sts:GetCallerIdentity",
+        "account:GetAccountInformation",
+        "freetier:GetAccountPlanState"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyExpensiveInfrastructure",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:*",
+        "rds:*",
+        "elasticache:*",
+        "redshift:*",
+        "sagemaker:*",
+        "eks:*",
+        "ecs:CreateCluster",
+        "emr:*",
+        "opensearch:*",
+        "es:*",
+        "kafka:*",
+        "fsx:*",
+        "directconnect:*",
+        "globalaccelerator:*",
+        "networkfirewall:*",
+        "transfer:*",
+        "workspaces:*",
+        "appstream:*",
+        "mq:*",
+        "quicksight:*",
+        "neptune-db:*",
+        "dax:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenySmsAndPaidMessaging",
+      "Effect": "Deny",
+      "Action": [
+        "sns:Publish",
+        "sns:SetSMSAttributes",
+        "sns:OptInPhoneNumber",
+        "pinpoint:*",
+        "connect:*",
+        "chime:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyMarketplaceAndSupportPurchases",
+      "Effect": "Deny",
+      "Action": [
+        "aws-marketplace:Subscribe",
+        "aws-marketplace:*Agreement*",
+        "support:*",
+        "savingsplans:CreateSavingsPlan",
+        "ec2:PurchaseReservedInstancesOffering",
+        "rds:PurchaseReservedDBInstancesOffering"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyAccountAndBillingChanges",
+      "Effect": "Deny",
+      "Action": [
+        "account:PutAlternateContact",
+        "account:CloseAccount",
+        "account:EnableRegion",
+        "account:DisableRegion",
+        "organizations:*",
+        "billing:UpdateBillingPreferences",
+        "budgets:ModifyBudget",
+        "budgets:DeleteBudget",
+        "aws-portal:ModifyAccount",
+        "aws-portal:ModifyBilling",
+        "aws-portal:ModifyPaymentMethods",
+        "payments:*",
+        "freetier:*Upgrade*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyIamPrivilegeEscalation",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateUser",
+        "iam:CreateAccessKey",
+        "iam:CreateLoginProfile",
+        "iam:AttachUserPolicy",
+        "iam:PutUserPolicy",
+        "iam:AttachRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:CreateRole"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyOutsideSydney",
+      "Effect": "Deny",
+      "NotAction": [
+        "iam:*",
+        "sts:*",
+        "s3:ListAllMyBuckets",
+        "budgets:*",
+        "ce:*",
+        "freetier:*",
+        "account:GetAccountInformation",
+        "amplify:*",
+        "agent-toolkit:*",
+        "cloudfront:*",
+        "route53:*",
+        "support:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": "ap-southeast-2"
+        }
+      }
+    }
+  ]
+}

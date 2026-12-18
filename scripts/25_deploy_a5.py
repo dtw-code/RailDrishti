@@ -34,6 +34,8 @@ ACCOUNT = "801356803040"
 REGION = os.environ.get("GATETIME_REGION", "ap-southeast-2")
 PROFILE = os.environ.get("GATETIME_AWS_PROFILE", "gatetime")
 DEPLOY_ROLE = f"arn:aws:iam::{ACCOUNT}:role/GateTimeDeployRole"
+# The narrowed A5 policy gates every Amplify call on this tag.
+TAGS = {"Project": "GateTime", "Checkpoint": "A5"}
 
 HEADERS_YAML = "customHeaders:\n" + "".join(
     f"  - pattern: '{h['pattern']}'\n    headers:\n"
@@ -88,18 +90,28 @@ def main(argv: list[str]) -> int:
             name=NAME, platform=APP["platform"],
             customRules=rules(), customHeaders=HEADERS_YAML,
             enableBranchAutoBuild=False, enableBranchAutoDeletion=False,
-            tags={"project": "gatetime", "checkpoint": "A5"})["app"]
+            tags=TAGS)["app"]
         print(f"created app {NAME} ({app['appId']})")
     app_id = app["appId"]
 
     # ---- 2. the branch ----------------------------------------------------
-    try:
-        amp.get_branch(appId=app_id, branchName=BRANCH)
+    # Existence is probed with ListBranches, not GetBranch: the narrowed
+    # policy gates branch-level calls on the BRANCH's own Project tag, and a
+    # branch that does not exist yet has no tags, so GetBranch would come back
+    # AccessDenied rather than NotFound -- an error that hides the difference
+    # between "not there yet" and "not allowed".
+    names = [b["branchName"] for b in
+             amp.list_branches(appId=app_id)["branches"]]
+    if BRANCH in names:
         print(f"reusing branch {BRANCH}")
-    except amp.exceptions.NotFoundException:
+    else:
+        # The branch is tagged for the same reason the app is: the narrowed
+        # IAM policy allows CreateDeployment only on a Project=GateTime
+        # resource, and a branch does not inherit its app's tags.
         amp.create_branch(appId=app_id, branchName=BRANCH,
                           stage=APP["branch"]["stage"],
-                          enableAutoBuild=APP["branch"]["enableAutoBuild"])
+                          enableAutoBuild=APP["branch"]["enableAutoBuild"],
+                          tags=TAGS)
         print(f"created branch {BRANCH}")
 
     origin = f"https://{BRANCH}.{app['defaultDomain']}"
@@ -154,9 +166,8 @@ def main(argv: list[str]) -> int:
               f"including {origin}")
 
     print("\nlive at " + origin)
-    print("teardown:")
-    for cmd in APP["teardown"]:
-        print("  " + cmd.replace("<appId>", app_id))
+    print(f"app id {app_id}")
+    print("teardown: " + APP["teardown"]["script"])
     return 0
 
 
