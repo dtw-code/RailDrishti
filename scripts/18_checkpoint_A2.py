@@ -383,22 +383,20 @@ def main(argv: list[str]) -> int:
         differing = sorted(k for k in set(asgi) | set(hj)
                            if json.dumps(asgi.get(k), sort_keys=True, default=str)
                            != json.dumps(hj.get(k), sort_keys=True, default=str))
+        # A2 had to allow ["cache"] here, because `hits` counted from process
+        # start and could not repeat. A4 made the counters per request, so the
+        # exclusion is gone and the whole envelope is compared, cache included.
         check(f"handler JSON matches the ASGI response ({label})",
-              differing in ([], ["cache"]),
+              differing == [],
               f"status {h['statusCode']}, "
               f"{len(hj.get('trains', []))} trains"
-              + (f", differing: {differing}" if differing not in ([], ["cache"])
-                 else ""))
-        # `cache.hits` is a CUMULATIVE process counter, so it cannot repeat
-        # across two calls to the same warm container. Everything that
-        # describes the work actually done must still agree.
+              + (f", differing: {differing}" if differing else
+                 ", whole envelope, nothing excluded"))
         ca, cb = asgi.get("cache", {}), hj.get("cache", {})
-        check(f"cache work done is identical, only the hit counter moves ({label})",
-              all(ca.get(k) == cb.get(k) for k in ("fetches", "keys", "misses")),
-              f"fetches {ca.get('fetches')}/{cb.get('fetches')}, "
-              f"keys {ca.get('keys')}/{cb.get('keys')}, "
-              f"misses {ca.get('misses')}/{cb.get('misses')}, "
-              f"hits {ca.get('hits')}/{cb.get('hits')} (cumulative)")
+        check(f"the cache block itself repeats exactly ({label})",
+              ca == cb and ca != {},
+              f"{ca} — per-request counters, so a warm repeat is identical "
+              f"(the A2 deferral, closed at A4)")
 
     # ---------------------------------------------------------- A2.8
     print("\nA2.8 — a mangled deadline offset cannot move the deadline")

@@ -65,6 +65,26 @@ class ContextCache:
         return {"hits": self.hits, "misses": self.misses,
                 "fetches": self.fetches, "keys": len(self._store)}
 
+    # --- the A4 store interface -------------------------------------------
+    # `get`/`put` above stay exactly as they were, because scripts and tests
+    # use them. These three plus `session()` let this class stand in wherever
+    # a cachestore.CacheStore is expected, so the in-process cache and the
+    # DynamoDB one are interchangeable rather than merely similar.
+
+    def read(self, key: str):
+        return self._store.get(key)
+
+    def write(self, key: str, value: Any) -> None:
+        self._store[key] = value
+
+    def size(self) -> int:
+        return len(self._store)
+
+    def session(self):
+        """A per-request counter view sharing this store. See cachestore."""
+        from .cachestore import _Counters
+        return _Counters(self)
+
 
 def _passes_near(train_window: tuple[pd.Timestamp, pd.Timestamp],
                  warn_time: pd.Timestamp | None) -> bool:

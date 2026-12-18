@@ -1,0 +1,213 @@
+"""Checkpoint A4 — the shared cache, in DynamoDB or in this process.
+
+`ContextCache` was already shaped like a DynamoDB get/put, so this adds a
+second implementation behind the same three methods rather than a second way
+of calling a cache.
+
+Two decisions here are load-bearing:
+
+1. **TTL is never trusted for correctness.** DynamoDB deletes expired items on
+   its own schedule, typically within 48 hours, and until it does a `get_item`
+   still returns them. So every read checks `ttl` itself and treats an expired
+   item as absent. TTL is for storage, not for freshness.
+
+2. **The counters are per request, not per process.** This is the A2 defect:
+   `hits` was a process-lifetime counter, so two identical requests to the same
+   warm container returned different envelopes and the byte-identical
+   comparison had to exclude the cache block. The store stays shared -- that is
+   the whole point of a warm container -- while each request counts its own
+   hits. Field names and types are untouched, so API contract v2 is unchanged
+   in shape; what changes is that `hits` now answers "in this request" instead
+   of "since this container started".
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+# Keys are prefixed by kind so one table can hold more than one thing, as the
+# plan intends: ctx# for shared route context, rr# for RailRadar responses,
+# trip# for saved journeys.
+KIND_CONTEXT = "ctx"
+KIND_RAILRADAR = "rr"
+KIND_TRIP = "trip"
+
+DEFAULT_TTL_SECONDS = 3600
+
+
+def table_name() -> str | None:
+    """The table to use, or None for the in-process cache (local-first)."""
+    return os.environ.get("GATETIME_CACHE_TABLE") or None
+
+
+def expiry(ttl_seconds: int = DEFAULT_TTL_SECONDS, now: float | None = None) -> int:
+    """An absolute expiry in EPOCH SECONDS.
+
+    DynamoDB's TTL reads this attribute as seconds. Writing milliseconds -- the
+    unit almost everything else in a JavaScript-adjacent stack uses -- yields a
+    timestamp about 50,000 years in the future, which DynamoDB accepts and
+    never acts on. The item then lives forever and the table grows without
+    bound, which is precisely the A4 failure mode.
+    """
+    return int((now if now is not None else time.time()) + ttl_seconds)
+
+
+class _Counters:
+    """Per-request counters over a shared store."""
+
+    def __init__(self, store: "CacheStore") -> None:
+        self._store = store
+        self.hits = 0
+        self.misses = 0
+        self.fetches = 0
+
+    def get(self, key: str):
+        value = self._store.read(key)
+        if value is None:
+            self.misses += 1
+        else:
+            self.hits += 1
+        return value
+
+    def put(self, key: str, value: Any) -> None:
+        self._store.write(key, value)
+
+    def get_or_fetch(self, key: str, fetch: Callable[[], Any]) -> Any:
+        hit = self.get(key)
+        if hit is not None:
+            return hit
+        self.fetches += 1
+        value = fetch()
+        self.put(key, value)
+        return value
+
+    @property
+    def stats(self) -> dict:
+        return {"hits": self.hits, "misses": self.misses,
+                "fetches": self.fetches, "keys": self._store.size()}
+
+
+class CacheStore:
+    """Base: a keyed store with its own idea of expiry."""
+
+    def read(self, key: str) -> Any: ...
+    def write(self, key: str, value: Any) -> None: ...
+    def size(self) -> int: ...
+
+    def session(self) -> _Counters:
+        """A per-request view. Callers use this, never the store directly."""
+        return _Counters(self)
+
+
+@dataclass
+class MemoryStore(CacheStore):
+    """The local-first path, and what a warm Lambda container falls back to."""
+
+    ttl_seconds: int = DEFAULT_TTL_SECONDS
+    _store: dict[str, tuple[int, Any]] = field(default_factory=dict)
+
+    def read(self, key: str) -> Any:
+        row = self._store.get(key)
+        if row is None:
+            return None
+        ttl, value = row
+        if ttl <= time.time():
+            # Same rule as DynamoDB's: expired is absent, whatever is still
+            # physically present.
+            del self._store[key]
+            return None
+        return value
+
+    def write(self, key: str, value: Any) -> None:
+        self._store[key] = (expiry(self.ttl_seconds), value)
+
+    def size(self) -> int:
+        return len(self._store)
+
+
+class DynamoStore(CacheStore):
+    """The deployed path. One table, one partition key, TTL on `ttl`."""
+
+    def __init__(self, table: str, *, region: str | None = None,
+                 ttl_seconds: int = DEFAULT_TTL_SECONDS, client: Any = None):
+        self.table = table
+        self.ttl_seconds = ttl_seconds
+        self._client = client
+        self._region = region or os.environ.get("GATETIME_REGION",
+                                               "ap-southeast-2")
+        self._written = 0
+
+    @property
+    def client(self):
+        if self._client is None:
+            import boto3
+            self._client = boto3.client("dynamodb", region_name=self._region)
+        return self._client
+
+    def read(self, key: str) -> Any:
+        try:
+            got = self.client.get_item(
+                TableName=self.table, Key={"pk": {"S": key}},
+                # Strong consistency is not worth paying for here: a cache miss
+                # costs one rebuild, and an eventually-consistent read is half
+                # the price.
+                ConsistentRead=False)
+        except Exception:                                  # noqa: BLE001
+            # A cache that cannot be reached is a cache miss, never an error:
+            # the prediction does not depend on it.
+            return None
+        item = got.get("Item")
+        if not item:
+            return None
+        if int(item.get("ttl", {}).get("N", "0")) <= time.time():
+            return None                     # expired, deletion pending
+        try:
+            return json.loads(item["body"]["S"])
+        except Exception:                                  # noqa: BLE001
+            return None
+
+    def write(self, key: str, value: Any) -> None:
+        try:
+            body = json.dumps(value, default=_jsonable, sort_keys=True)
+        except Exception:                                  # noqa: BLE001
+            return
+        try:
+            self.client.put_item(TableName=self.table, Item={
+                "pk": {"S": key},
+                "ttl": {"N": str(expiry(self.ttl_seconds))},
+                "body": {"S": body},
+            })
+            self._written += 1
+        except Exception:                                  # noqa: BLE001
+            return                          # an unwritable cache is still a cache
+
+    def size(self) -> int:
+        # Deliberately NOT a Scan. `keys` in the envelope means "entries this
+        # store knows about", and scanning a table on every request to fill in
+        # a diagnostic number would cost more than the cache saves.
+        return self._written
+
+
+def _jsonable(obj: Any) -> Any:
+    """Last resort for values json cannot encode.
+
+    Anything reaching here is a bug worth seeing, not something to paper over
+    with str(): a pandas Timestamp quietly stringified would make a cached
+    answer differ from a fresh one, which is the opposite of what a cache is
+    for.
+    """
+    raise TypeError(
+        f"{type(obj).__name__} is not JSON-serialisable, so caching it would "
+        f"change the answer on a cache hit. Convert it before caching.")
+
+
+def build(ttl_seconds: int = DEFAULT_TTL_SECONDS, client: Any = None) -> CacheStore:
+    """The store this process should use. Env decides; local is the default."""
+    name = table_name()
+    if name:
+        return DynamoStore(name, ttl_seconds=ttl_seconds, client=client)
+    return MemoryStore(ttl_seconds=ttl_seconds)

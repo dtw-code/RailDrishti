@@ -95,9 +95,11 @@
         "dynamodb:PutItem",
         "dynamodb:DeleteItem",
         "dynamodb:Query",
-        "dynamodb:TagResource"
+        "dynamodb:TagResource",
+        "dynamodb:ListTagsOfResource"
       ],
-      "Resource": "*"
+      "Resource": "arn:aws:dynamodb:ap-southeast-2:801356803040:table/gatetime-*",
+      "_comment": "Scoped to table/gatetime-* rather than *. The A3 lesson applied before the fact: narrow to the resource AWS lets you name, and verify the narrowing with SimulateCustomPolicy on the candidate document before any of it goes live."
     },
     {
       "Sid": "ArtefactStorage",

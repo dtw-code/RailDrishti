@@ -19,7 +19,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from gatetime import config, context as ctxmod, tier1, tier2
+from gatetime import cachestore, config, context as ctxmod, tier1, tier2
 from gatetime import warnings as W
 
 from . import engine
@@ -36,9 +36,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# One process-wide cache. In Lambda this survives warm invocations; A4 swaps
-# the implementation for DynamoDB without touching this module.
-CACHE = ctxmod.ContextCache()
+# One process-wide STORE, shared across warm invocations, plus a per-request
+# view of it. A4 made both changes at once because they are the same change:
+# the store is shared (that is the point of a warm container) while the
+# counters are per request, so two identical requests to the same container now
+# return identical envelopes. Before this, `hits` counted from container start
+# and the byte-identical comparison had to exclude the cache block entirely.
+# GATETIME_CACHE_TABLE picks DynamoDB; absent, this is in-process.
+CACHE = cachestore.build()
 
 
 # --------------------------------------------------------------------------
@@ -213,7 +218,7 @@ def search(
         now=pd.Timestamp(now),
         waypoints=list(config.WAYPOINTS),
         window_start=span_start, window_end=span_end,
-        cache=CACHE, weather=wx, board=None, api_statuses=statuses,
+        cache=CACHE.session(), weather=wx, board=None, api_statuses=statuses,
         fog_expected=bool(wx is not None),
     )
 

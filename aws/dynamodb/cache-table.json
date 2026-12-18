@@ -1,0 +1,40 @@
+{
+  "_comment": [
+    "The A4 cache table, declared here so the checkpoint and the deploy script",
+    "cannot disagree about it, and so the teardown is never from memory."
+  ],
+  "TableName": "gatetime-cache",
+  "BillingMode": "PAY_PER_REQUEST",
+  "_billing_comment": [
+    "On-demand, as the guardrails require. Provisioned capacity on a table",
+    "this quiet would bill for throughput nobody uses, and the free-tier",
+    "25 GB applies to storage, not to reserved capacity."
+  ],
+  "KeySchema": [{ "AttributeName": "pk", "KeyType": "HASH" }],
+  "AttributeDefinitions": [{ "AttributeName": "pk", "AttributeType": "S" }],
+  "_key_comment": [
+    "One partition key, no sort key. Keys carry their kind as a prefix:",
+    "ctx#<route hash> for shared route context, rr#<endpoint>#<args> for a",
+    "RailRadar response, trip#<id> for a saved journey. No GSI: every access",
+    "pattern here is a point lookup by key, and a GSI would be storage and",
+    "writes bought for a query nobody makes."
+  ],
+  "TimeToLiveSpecification": { "AttributeName": "ttl", "Enabled": true },
+  "_ttl_comment": [
+    "TTL is the whole reason this stays inside 25 GB. The attribute is in",
+    "EPOCH SECONDS. Milliseconds would put every expiry ~50,000 years out,",
+    "DynamoDB would accept it and never act, and the table would grow",
+    "forever -- the exact A4 failure mode.",
+    "DynamoDB deletes expired items on its own schedule, usually within 48",
+    "hours, and returns them until it does. So the code checks ttl on every",
+    "read and treats an expired item as absent. TTL is for storage; the read",
+    "path is for correctness."
+  ],
+  "Tags": [
+    { "Key": "Project", "Value": "GateTime" },
+    { "Key": "Checkpoint", "Value": "A4" }
+  ],
+  "ttl_seconds": 3600,
+  "DeletionProtectionEnabled": false,
+  "_deletion_comment": "Off on purpose: teardown must not need a second step."
+}
