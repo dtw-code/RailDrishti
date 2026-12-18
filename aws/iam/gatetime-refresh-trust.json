@@ -1,0 +1,29 @@
+{
+  "_comment": [
+    "Trust policy for GateTimeRefreshRole: GitHub Actions OIDC only.",
+    "No AWS access key exists for this role and none is ever created.",
+    "The sub condition pins the repository AND the branch. Without the ref",
+    "pin, any branch in the repo -- including one a pull request creates --",
+    "could assume the role. StringEquals, not StringLike: a wildcard here is",
+    "how 'repo:dtw-code/gatetime:*' quietly becomes 'any workflow we host'.",
+    "aud is checked because a token minted for another audience must not be",
+    "accepted even if its sub matches."
+  ],
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "GitHubActionsOnMainOnly",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::801356803040:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": "repo:dtw-code/gatetime:ref:refs/heads/main"
+        }
+      }
+    }
+  ]
+}

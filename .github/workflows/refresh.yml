@@ -1,0 +1,133 @@
+# Daily incremental refresh of the GateTime artefacts.
+#
+# Hugging Face publishes day D's file at 19:00 UTC on day D -- measured across
+# twelve consecutive days, every one within 12 seconds of the hour. This runs
+# at 19:30 UTC, a thirty-minute margin, which is 01:00 IST.
+#
+# What this workflow may do, and nothing else: write artefacts into three S3
+# prefixes of one bucket. It holds no AWS access key. It assumes
+# GateTimeRefreshRole through GitHub's OIDC provider, with a token that lasts
+# the job and is pinned to this repository and this branch.
+#
+# Nothing here deploys code. A refresh that needed a deployment to take effect
+# would not be a refresh.
+
+name: refresh artefacts
+
+on:
+  schedule:
+    # 19:30 UTC daily = 01:00 IST, thirty minutes after Hugging Face publishes.
+    - cron: "30 19 * * *"
+  workflow_dispatch:
+    inputs:
+      force_grid:
+        description: "Rebuild the weather grid even if its forecast still reaches far enough"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Report what would change and write nothing"
+        type: boolean
+        default: false
+
+# Least privilege at the workflow level too: the job needs an OIDC token and
+# read access to its own code, and nothing more. Without this block the
+# default token would be far broader than a data refresh requires.
+permissions:
+  contents: read
+  id-token: write
+
+# One refresh at a time. Two overlapping runs would both write staging/ and
+# could promote a half-built set. `cancel-in-progress: false` because a run
+# that is already uploading should be allowed to finish or fail cleanly
+# rather than be killed mid-promotion.
+concurrency:
+  group: gatetime-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    # Generous enough for a slow upstream, short enough that a hung run cannot
+    # quietly consume the month's Actions minutes.
+    timeout-minutes: 20
+    environment: production
+
+    steps:
+      - name: Check out the refresh scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install only what the refresh needs
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-refresh.txt
+
+      # Temporary credentials, minted for this job, valid for one hour at most.
+      - name: Assume the refresh role via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::801356803040:role/GateTimeRefreshRole
+          aws-region: ap-southeast-2
+          role-session-name: gatetime-refresh-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      - name: Confirm the identity is the refresh role, not something wider
+        run: |
+          ARN=$(aws sts get-caller-identity --query Arn --output text)
+          echo "assumed: $ARN"
+          case "$ARN" in
+            *:assumed-role/GateTimeRefreshRole/*) ;;
+            *) echo "::error::unexpected identity $ARN"; exit 1 ;;
+          esac
+
+      # Downloads only the collection days it is missing, prunes beyond the
+      # retention window, rebuilds the weather grid only when its forecast no
+      # longer reaches far enough forward, and runs its own assertions.
+      - name: Refresh the local artefacts
+        env:
+          GATETIME_ALLOW_FETCH: "1"
+        run: |
+          python scripts/33_refresh_index.py \
+            ${{ inputs.dry_run && '--dry-run' || '' }} \
+            ${{ inputs.force_grid && '--force-grid' || '' }}
+
+      # Validation happens BEFORE anything reaches the prefix the function
+      # reads. A candidate that fails here is never promoted, and dist/ is
+      # left exactly as it was.
+      - name: Validate the candidate set
+        if: ${{ !inputs.dry_run }}
+        run: python scripts/34_validate_artefacts.py --strict
+
+      - name: Upload the candidate set to staging/
+        if: ${{ !inputs.dry_run }}
+        run: python scripts/35_publish_artefacts.py --stage --run-id "${{ github.run_id }}"
+
+      # Promotion is a server-side copy, staging/ -> dist/, after the previous
+      # set has been copied to previous/. The manifest is written LAST, so a
+      # function that reads a new manifest is guaranteed the objects behind it
+      # are already in place.
+      - name: Promote to dist/ and keep the previous set
+        if: ${{ !inputs.dry_run }}
+        run: python scripts/35_publish_artefacts.py --promote --run-id "${{ github.run_id }}"
+
+      - name: Verify the live API picked the refresh up
+        if: ${{ !inputs.dry_run }}
+        run: python scripts/36_verify_refresh.py
+
+      - name: Record what happened
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-log-${{ github.run_id }}
+          path: |
+            data/refresh_log.json
+            data/validation_report.json
+          retention-days: 14
+          if-no-files-found: warn

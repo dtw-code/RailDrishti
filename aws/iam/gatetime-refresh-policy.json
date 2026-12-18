@@ -1,0 +1,83 @@
+{
+  "_comment": [
+    "Permissions for GateTimeRefreshRole. Derived from the LIVE policies read",
+    "on 18 Dec 2026, not from a copy in this repository.",
+    "",
+    "The role can do exactly one job: put artefacts in the bucket under three",
+    "prefixes and read them back to verify. It cannot touch Lambda, API",
+    "Gateway, DynamoDB, IAM, Amplify or billing, so a compromised workflow",
+    "cannot deploy code, change a policy or raise a bill.",
+    "",
+    "Why three prefixes: staging/ receives a candidate set, previous/ holds",
+    "the last known-good set for rollback, dist/ is what the function reads.",
+    "Promotion is a copy from staging/ to dist/ after validation, so a failed",
+    "refresh never leaves dist/ half-written.",
+    "",
+    "s3:DeleteObject is scoped to staging/ and previous/ ONLY. The refresh",
+    "role cannot delete anything the function serves."
+  ],
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListOnlyTheArtefactBucket",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::gatetime-artefacts-801356803040",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": ["staging/*", "dist/*", "previous/*", ""]
+        }
+      }
+    },
+    {
+      "Sid": "WriteCandidatesAndPromote",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject"],
+      "Resource": [
+        "arn:aws:s3:::gatetime-artefacts-801356803040/staging/*",
+        "arn:aws:s3:::gatetime-artefacts-801356803040/dist/*",
+        "arn:aws:s3:::gatetime-artefacts-801356803040/previous/*"
+      ]
+    },
+    {
+      "Sid": "TidyStagingAndPreviousOnly",
+      "Effect": "Allow",
+      "Action": "s3:DeleteObject",
+      "Resource": [
+        "arn:aws:s3:::gatetime-artefacts-801356803040/staging/*",
+        "arn:aws:s3:::gatetime-artefacts-801356803040/previous/*"
+      ]
+    },
+    {
+      "Sid": "ConfirmWhoWeAre",
+      "Effect": "Allow",
+      "Action": "sts:GetCallerIdentity",
+      "Resource": "*"
+    },
+    {
+      "Sid": "NeverAnythingButS3",
+      "Effect": "Deny",
+      "NotAction": ["s3:ListBucket", "s3:PutObject", "s3:GetObject",
+                    "s3:DeleteObject", "sts:GetCallerIdentity"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NeverOutsideTheArtefactBucket",
+      "Effect": "Deny",
+      "Action": "s3:*",
+      "NotResource": [
+        "arn:aws:s3:::gatetime-artefacts-801356803040",
+        "arn:aws:s3:::gatetime-artefacts-801356803040/*"
+      ]
+    },
+    {
+      "Sid": "NeverOutsideSydney",
+      "Effect": "Deny",
+      "NotAction": ["sts:*"],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {"aws:RequestedRegion": "ap-southeast-2"}
+      }
+    }
+  ]
+}
