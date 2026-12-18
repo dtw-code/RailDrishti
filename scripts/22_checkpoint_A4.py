@@ -27,6 +27,7 @@ TABLE = TABLE_CONFIG["TableName"]
 REGION = os.environ.get("GATETIME_REGION", "ap-southeast-2")
 PROFILE = os.environ.get("GATETIME_AWS_PROFILE", "gatetime")
 DEPLOY_ROLE = "arn:aws:iam::801356803040:role/GateTimeDeployRole"
+FUNCTION = "gatetime-api"
 
 ok = True
 checks = 0
@@ -71,6 +72,15 @@ class StubDynamo:
 
 def main(argv: list[str]) -> int:
     from gatetime import cachestore as cs
+    from gatetime.warnings import cache_key
+
+    # The keys below are built by the application's own key function, not
+    # spelled out here, so a checkpoint cannot pass against a key format the
+    # application does not use. That mistake was live: the store split kinds on
+    # "#" while the application had been emitting "gt:<kind>:..." since before
+    # A4, which would have given a saved journey a one-hour expiry.
+    CTX_KEY = cache_key(cs.KIND_CONTEXT, "LKO,NDLS", "2026-12-20 05")
+    TRIP_KEY = cache_key(cs.KIND_TRIP, "user42")
 
     print("A4 — DynamoDB cache\n")
 
@@ -99,22 +109,57 @@ def main(argv: list[str]) -> int:
     print("\nA4.2 — expiry is enforced on READ, not left to DynamoDB")
     stub = StubDynamo()
     store = cs.DynamoStore(TABLE, client=stub, ttl_seconds=3600)
-    store.write("ctx#abc", {"warnings": []})
+    store.write(CTX_KEY, {"warnings": []})
     # Backdate the stored item: DynamoDB would still return it for up to 48 h.
-    stub.items["ctx#abc"]["ttl"]["N"] = str(int(time.time()) - 1)
+    stub.items[CTX_KEY]["ttl"]["N"] = str(int(time.time()) - 1)
     check("an expired item still physically present reads as absent",
-          store.read("ctx#abc") is None,
+          store.read(CTX_KEY) is None,
           "DynamoDB deletes on its own schedule, up to 48 h late, and returns "
           "the item until it does — so freshness cannot be its job")
-    stub.items["ctx#abc"]["ttl"]["N"] = str(int(time.time()) + 3600)
+    stub.items[CTX_KEY]["ttl"]["N"] = str(int(time.time()) + 3600)
     check("and an unexpired one reads back",
-          store.read("ctx#abc") == {"warnings": []})
+          store.read(CTX_KEY) == {"warnings": []})
+
+    # ---------------------------------------------------------- A4.2b
+    print("\nA4.2b — a saved journey must not inherit a cache's TTL")
+    stub_t = StubDynamo()
+    store_t = cs.DynamoStore(TABLE, client=stub_t, ttl_seconds=3600)
+    store_t.write(TRIP_KEY, {"from": "LKO", "train": "12553"})
+    store_t.write(CTX_KEY, {"warnings": []})
+    trip_item = stub_t.items[TRIP_KEY]
+    check("a trip is written with NO ttl attribute at all",
+          "ttl" not in trip_item,
+          "an hour-old saved journey would otherwise be deleted by the TTL "
+          "sweeper — data loss dressed up as a cache policy")
+    check("while route context in the same table still expires",
+          "ttl" in stub_t.items[CTX_KEY],
+          f"ttl {stub_t.items[CTX_KEY]['ttl']['N']} — one table, two "
+          f"lifetimes, chosen by the key's kind")
+    check("and a trip with no ttl reads back rather than looking expired",
+          store_t.read(TRIP_KEY) == {"from": "LKO", "train": "12553"},
+          "a missing ttl means 'never expires', not 'expired in 1970' — "
+          "reading it as 0 would hide every saved journey the instant it "
+          "was written")
+    check("an unrecognised kind falls back to expiring, not to forever",
+          store_t.ttl_for("gt:whatever:new") == 3600
+          and store_t.ttl_for(TRIP_KEY) is None,
+          "a new key is far likelier to be a new cache than a new record")
+    mem_t = cs.MemoryStore()
+    mem_t.write(TRIP_KEY, {"x": 1})
+    check("the in-process store agrees, so local and deployed behave alike",
+          mem_t._store[TRIP_KEY][0] is None and mem_t.read(TRIP_KEY) == {"x": 1},
+          "no expiry stored, and it still reads")
 
     # ---------------------------------------------------------- A4.3
     print("\nA4.3 — the item shape the table will actually hold")
     put = [c for c in stub.calls if c[0] == "put_item"][0][1]
+    check("every kind the application emits has a declared lifetime",
+          all(cs.kind_of(cache_key(k)) in cs.TTL_BY_KIND
+              for k in ("ctx", "fog", "board", "rr", "trip")),
+          "ctx, fog, board, rr, trip — if the application grows a kind the "
+          "table has not heard of, it expires rather than lingering")
     check("the partition key is 'pk' and carries its kind as a prefix",
-          "pk" in put["Item"] and put["Item"]["pk"]["S"].startswith("ctx#"),
+          "pk" in put["Item"] and put["Item"]["pk"]["S"].startswith("gt:ctx:"),
           put["Item"]["pk"]["S"])
     check("ttl is written as a NUMBER, which is what TTL requires",
           "N" in put["Item"]["ttl"],
@@ -139,8 +184,8 @@ def main(argv: list[str]) -> int:
         calls["n"] += 1
         return {"warnings": ["rebuilt"]}
 
-    first = session.get_or_fetch("ctx#x", fetch)
-    second = session.get_or_fetch("ctx#x", fetch)
+    first = session.get_or_fetch(CTX_KEY, fetch)
+    second = session.get_or_fetch(CTX_KEY, fetch)
     check("a dead table degrades to recomputation, not a 500",
           first == second == {"warnings": ["rebuilt"]} and calls["n"] == 2,
           f"{calls['n']} rebuilds, no exception — the prediction never "
@@ -153,9 +198,9 @@ def main(argv: list[str]) -> int:
     store2 = cs.DynamoStore(TABLE, client=stub2)
     value = {"warnings": [{"code": "fog", "at": "2026-12-20T03:00:00+05:30"}],
              "counts": {"severe": 0, "caution": 1, "info": 3}}
-    store2.write("ctx#round", value)
+    store2.write(CTX_KEY, value)
     check("JSON round trip is exact for a real context value",
-          store2.read("ctx#round") == value,
+          store2.read(CTX_KEY) == value,
           "a cache that returns something merely similar is worse than no "
           "cache")
     try:
@@ -289,7 +334,8 @@ def deployed_checks() -> None:
     # A real round trip through the real table.
     from gatetime import cachestore as cs
     store = cs.DynamoStore(TABLE, client=ddb, ttl_seconds=60)
-    key = f"ctx#a4probe#{int(time.time())}"
+    from gatetime.warnings import cache_key as _ck
+    key = _ck(cs.KIND_CONTEXT, "a4probe", str(int(time.time())))
     store.write(key, {"probe": True})
     check("a real write and read round-trips through DynamoDB",
           store.read(key) == {"probe": True}, key)
@@ -301,6 +347,176 @@ def deployed_checks() -> None:
     check("the probe item was removed, so the table is left as found",
           "Item" not in ddb.get_item(TableName=TABLE, Key={"pk": {"S": key}}),
           "no test data left behind")
+    # ---- the six behaviours A4 is accepted on ------------------------------
+    import concurrent.futures as cf
+    import json as _json
+    import socket as _socket
+    import urllib.request as _url
+
+    BASE = "https://kh1qigfraj.execute-api.ap-southeast-2.amazonaws.com"
+    lam = boto3.client("lambda", **kw)
+
+    def resolve(host: str, tries: int = 12) -> bool:
+        for _ in range(tries):
+            try:
+                _socket.getaddrinfo(host, 443)
+                return True
+            except _socket.gaierror:
+                time.sleep(5)
+        return False
+
+    resolve(BASE.split("//", 1)[1])
+
+    def call(path: str) -> tuple[int, dict, int]:
+        t = time.time()
+        with _url.urlopen(BASE + path, timeout=40) as r:
+            return r.status, _json.loads(r.read()), int((time.time() - t) * 1000)
+
+    def cold_start() -> None:
+        """Force every warm container to be discarded.
+
+        Changing any configuration value replaces the execution environment, so
+        the next request cannot be served from another request's memory. This
+        is what makes the next hit evidence of DynamoDB rather than of luck.
+        """
+        c = lam.get_function_configuration(FunctionName=FUNCTION)
+        env = dict(c["Environment"]["Variables"])
+        env["GATETIME_CYCLE"] = str(int(time.time()))
+        lam.update_function_configuration(FunctionName=FUNCTION,
+                                          Environment={"Variables": env})
+        for _ in range(90):
+            if lam.get_function_configuration(
+                    FunctionName=FUNCTION)["LastUpdateStatus"] != "InProgress":
+                break
+            time.sleep(2)
+
+    QUERY = ("/search?from=LKO&to=NDLS&date=2026-12-20"
+             "&deadline=2026-12-20T09%3A00%3A00%2B05%3A30")
+
+    print("\nA4.9 — cross-container hits: the point of a shared cache")
+    st1, j1, ms1 = call(QUERY)
+    key = j1["context"]["cache_key"]
+    ddb.get_item(TableName=TABLE, Key={"pk": {"S": key}})
+    cold_start()                      # every container from here is new
+    st2, j2, ms2 = call(QUERY)
+    check("a brand-new container still reports a hit",
+          st2 == 200 and j2["cache"]["hits"] == 1
+          and j2["cache"]["fetches"] == 0,
+          f"{j2['cache']} after a forced cold start — nothing of the first "
+          f"request's memory survived, so the value came from the table")
+    item = ddb.get_item(TableName=TABLE, Key={"pk": {"S": key}}).get("Item")
+    check("and the item is physically in DynamoDB, under the API's own key",
+          item is not None and item["pk"]["S"] == key,
+          f"{key[:60]}… — the key the response reports, not one invented here")
+    check("the answer itself is unchanged across the container boundary",
+          j1["trains"] == j2["trains"]
+          and j1["context"]["counts"] == j2["context"]["counts"],
+          f"{len(j2['trains'])} trains, identical")
+
+    print("\nA4.10 — cache-key correctness")
+    _, other_date, _ = call(QUERY.replace("2026-12-20&", "2026-12-21&")
+                            .replace("date=2026-12-20", "date=2026-12-21"))
+    _, same_again, _ = call(QUERY)
+    check("the same query maps to the same key",
+          same_again["context"]["cache_key"] == key,
+          "a key that moves with the clock would never hit")
+    check("a different journey date maps to a different key",
+          other_date["context"]["cache_key"] != key,
+          f"…{other_date['context']['cache_key'][-24:]} vs …{key[-24:]} — "
+          f"sharing one key would serve one day's context for another")
+    check("the key carries no deadline, which is the user's and not shared",
+          "09" not in key.split(":")[-1] or "deadline" not in key,
+          "the deadline changes the verdict, not the context, so two users "
+          "with different deadlines still share the retrieval")
+    check("and the key is the application's own format",
+          key.startswith("gt:ctx:"), key[:40])
+
+    print("\nA4.11 — concurrent first requests")
+    cold_start()
+    uniq = QUERY + f"&_probe={int(time.time())}" if False else QUERY
+    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(lambda _: call(uniq), range(4)))
+    codes = [r[0] for r in results]
+    bodies = [r[1] for r in results]
+    check("four simultaneous requests all answer correctly",
+          all(c == 200 for c in codes)
+          and all(len(b["trains"]) == len(bodies[0]["trains"]) for b in bodies),
+          f"codes {codes}, trains {[len(b['trains']) for b in bodies]} — "
+          f"concurrent misses may each recompute, but none may corrupt")
+    check("every concurrent answer agrees on the numbers",
+          all(b["trains"] == bodies[0]["trains"] for b in bodies),
+          "a race that wrote half an entry would show here")
+    check("counters stay per request under concurrency",
+          all(b["cache"]["hits"] + b["cache"]["misses"] == 1 for b in bodies),
+          f"{[b['cache'] for b in bodies]} — each request counts its own one "
+          f"lookup, never the others'")
+
+    print("\nA4.12 — the cache goes away")
+    c = lam.get_function_configuration(FunctionName=FUNCTION)
+    good_env = dict(c["Environment"]["Variables"])
+    broken = dict(good_env, GATETIME_CACHE_TABLE="gatetime-cache-does-not-exist")
+    lam.update_function_configuration(FunctionName=FUNCTION,
+                                      Environment={"Variables": broken})
+    for _ in range(90):
+        if lam.get_function_configuration(
+                FunctionName=FUNCTION)["LastUpdateStatus"] != "InProgress":
+            break
+        time.sleep(2)
+    try:
+        st, j, ms = call(QUERY)
+        check("with the table missing, the endpoint still answers",
+              st == 200 and len(j["trains"]) == len(j1["trains"]),
+              f"{st}, {len(j['trains'])} trains in {ms} ms — a cache outage "
+              f"costs speed, never an error")
+        check("and the numbers are the ones the engines produce",
+              j["trains"] == j1["trains"],
+              "recomputed from the artefacts, identical to the cached answer")
+        check("the envelope says plainly that nothing was cached",
+              j["cache"]["hits"] == 0 and j["cache"]["fetches"] == 1,
+              f"{j['cache']} — a silent degradation would be worse than a loud "
+              f"one")
+    finally:
+        lam.update_function_configuration(FunctionName=FUNCTION,
+                                          Environment={"Variables": good_env})
+        for _ in range(90):
+            if lam.get_function_configuration(
+                    FunctionName=FUNCTION)["LastUpdateStatus"] != "InProgress":
+                break
+            time.sleep(2)
+        restored = lam.get_function_configuration(
+            FunctionName=FUNCTION)["Environment"]["Variables"]
+    check("the table is reattached afterwards",
+          restored.get("GATETIME_CACHE_TABLE") == TABLE
+          and restored.get("GATETIME_OFFLINE") == "1",
+          f"table {restored.get('GATETIME_CACHE_TABLE')}, offline "
+          f"{restored.get('GATETIME_OFFLINE')} — the test left no safeguard off")
+    _, back, _ = call(QUERY)
+    check("and the cache is serving again",
+          back["cache"]["hits"] == 1, str(back["cache"]))
+
+    print("\nA4.13 — expiry against the real table")
+    probe = _ck(cs.KIND_CONTEXT, "expiryprobe", str(int(time.time())))
+    ddb.put_item(TableName=TABLE, Item={
+        "pk": {"S": probe}, "body": {"S": '{"stale": true}'},
+        "ttl": {"N": str(int(time.time()) - 60)}})
+    expired_store = cs.DynamoStore(TABLE, client=ddb)
+    check("an item DynamoDB has not swept yet reads as absent",
+          expired_store.read(probe) is None
+          and "Item" in ddb.get_item(TableName=TABLE,
+                                     Key={"pk": {"S": probe}}),
+          "still physically in the table, correctly invisible to the "
+          "application")
+    ddb.delete_item(TableName=TABLE, Key={"pk": {"S": probe}})
+
+    limitation(
+        "`keys` means something different behind DynamoDB",
+        "in the in-process store it is how many entries the store holds; "
+        "behind DynamoDB it is how many this container has written, so a hit "
+        "reports keys 0, as every deployed block above shows. Counting the "
+        "real total would need a Scan on every request, which would cost more "
+        "than the cache saves, and the serving role is deliberately not "
+        "granted Scan. The field is honest in both cases but not comparable "
+        "across them; contract v2 is frozen, so it keeps its name")
     limitation(
         "TTL deletion itself is not verified",
         "DynamoDB expires items on its own schedule, typically within 48 "

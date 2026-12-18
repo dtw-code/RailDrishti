@@ -14,3 +14,6 @@ samconfig.toml
 
 # A2: the Lambda deployment package (197 MB unzipped, 61 MB zipped)
 build/
+
+# The deployment package: 61.5 MB, rebuilt by scripts/a2_build_zip.py.
+deploy/

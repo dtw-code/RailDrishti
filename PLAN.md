@@ -1641,7 +1641,7 @@ check incidentally settles A5's mechanics: `URLSearchParams` encodes `+` as
 `%2B` correctly, and the deployed API echoed `2026-12-20T09:00:00+05:30` back
 unchanged.
 
-#### A4 · DynamoDB — cache and monitored journeys
+#### A4 · DynamoDB — cache and monitored journeys ✅
 - **Depends on:** A0.
 - **Deliverable:** `gatetime-cache`, partition key `pk`, on-demand, **TTL
   enabled on `ttl`**. Two item kinds: `rr#<endpoint>#<args>` for RailRadar
@@ -1652,6 +1652,82 @@ unchanged.
 - **Fail:** TTL not enabled (storage grows forever), or cache misses on repeat —
   which would burn the 500-request monthly quota.
 - **Cost:** 25 GB free. Enabling TTL is what keeps it there.
+
+#### A4 result — the cache is live (18 Dec 2026)
+
+`gatetime-cache`, ap-southeast-2: on-demand, one partition key `pk`, no
+secondary index, **TTL enabled on `ttl`**, deletion protection off, and a
+**maximum on-demand throughput of 10 read / 10 write units** — double what the
+gateway's 5 requests/second can admit, and a ceiling on anything else. A rate
+ceiling, not a spending cap.
+
+`scripts/22_checkpoint_A4.py --deployed`: **49 checks, green, three stated
+limitations.** Full suite green: `00`, `11`–`16`, `17 --s3`, `18 --deployed`,
+`20 --deployed`.
+
+**Two item kinds, two lifetimes, one table.** The plan named `rr#` and `trip#`
+keys, but the application has emitted `gt:<kind>:<parts>` since before A4 —
+`warnings.cache_key`, written with the comment that A4 could put DynamoDB in
+front "without touching logic". The store was built against the invented `#`
+form and was corrected to read the real one. The defect mattered: `kind_of`
+returned the context kind for every key, so a `gt:trip:` saved journey would
+have been given the one-hour cache TTL and deleted. A trip is now written with
+**no `ttl` attribute at all**, so DynamoDB's sweeper never touches it, while
+`ctx`, `fog`, `board` and `rr` keep the hour. Keys in the checkpoint are built
+by the application's own function, so the two cannot drift apart again.
+
+**TTL is never trusted for correctness.** DynamoDB deletes on its own schedule,
+typically within 48 hours, and returns expired items until it does, so every
+read checks `ttl` itself. Verified against the real table: an item still
+physically present reads as absent. Expiry is in **epoch seconds**;
+milliseconds would place it ~50,000 years out, which DynamoDB accepts and never
+acts on, and storage would grow forever.
+
+**The A2 counter defect is closed.** Counters are per request while the store
+stays shared, so two warm repeats return identical envelopes. `scripts/18` now
+compares the whole envelope with **nothing excluded**.
+
+**Cross-container hits proven, not assumed.** After a forced cold start — every
+container discarded by a configuration change — the next request reported
+`hits 1, fetches 0`, and the item was read straight out of DynamoDB under the
+key the response itself reports.
+
+**A cache outage costs speed, never an answer.** Pointed at a table that does
+not exist, the endpoint returned 200 with the same 12 trains in 5.8 s, and the
+envelope said plainly that nothing was cached. Four simultaneous first requests
+all answered identically, each counting only its own lookup.
+
+**A guardrail regression I caused, and rolled back.** The narrowed policy was
+typed from the repository's copy of the document, which had drifted from what
+was live. Applied as v7, it silently dropped `logs:PutLogEvents` and the denies
+on `budgets:ModifyBudget`, `budgets:DeleteBudget` and `account:CloseAccount`.
+Found because `18 --deployed` failed on `logs:DescribeLogGroups`. v7 was
+withdrawn, and **v8 was rebuilt from the live v6 document** with exactly one
+change — the DynamoDB resource scoped to `table/gatetime-*` — asserted
+statement by statement before it was applied. v6 is kept as the rollback
+target. The lesson is narrow: never type a policy from a copy; derive it from
+the live document.
+
+Scoping has one consequence worth recording: `dynamodb:ListTables` authorizes
+against `table/*`, so a role scoped to `table/gatetime-*` cannot call it. The
+teardown verification uses `describe-table` instead, where
+`ResourceNotFoundException` is the success case.
+
+**Not met, stated rather than reclassified:**
+- The pass criterion asks for an unchanged `X-RateLimit-Remaining-Month`. There
+  is no RailRadar client in the serving path and no key in the deployed
+  function, so no such header exists to read. Proved instead: a repeat performs
+  zero retrievals, and A3 showed the request path opens no socket at all.
+- TTL *deletion* is not watched. Nothing that finishes in a minute can observe
+  a sweep that takes up to 48 hours.
+- `keys` means something different behind DynamoDB — entries this container
+  wrote, so a hit reports 0. Counting the true total needs a `Scan` on every
+  request, which costs more than the cache saves and is deliberately not
+  granted. Contract v2 is frozen, so the field keeps its name.
+
+**Cost: $0.00** gross and net, month to date. Credits read **$160.00** against
+$140.00 at A3 — the balance went up, not down. Nothing here caps spend: the
+table is on-demand and scales with whatever the public endpoint receives.
 
 #### A5 · Amplify — frontend hosting
 - **Depends on:** A3.

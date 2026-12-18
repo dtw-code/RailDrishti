@@ -32,11 +32,46 @@ from typing import Any, Callable
 # Keys are prefixed by kind so one table can hold more than one thing, as the
 # plan intends: ctx# for shared route context, rr# for RailRadar responses,
 # trip# for saved journeys.
-KIND_CONTEXT = "ctx"
+# These are the kinds `gatetime.warnings.cache_key` already emits, not a new
+# naming scheme. It builds "gt:<kind>:<parts...>" and has done since before A4,
+# with the comment that A4 could put DynamoDB in front "without touching
+# logic" -- so the store reads that format rather than inventing one.
+KIND_CONTEXT = "ctx"            # gt:ctx:<waypoints>:<window>
+KIND_FOG = "fog"                # gt:fog:<station>:<hour>
+KIND_BOARD = "board"            # gt:board:<hour>
 KIND_RAILRADAR = "rr"
 KIND_TRIP = "trip"
 
+KEY_PREFIX = "gt"
+
 DEFAULT_TTL_SECONDS = 3600
+
+# TTL is chosen by the KIND of item, never by the store. A saved journey is a
+# user's record, not a cached retrieval: expiring it after an hour because it
+# happens to share a table with route context would be data loss dressed up as
+# a cache policy. `None` means no `ttl` attribute is written at all, so
+# DynamoDB's TTL sweeper never touches the item.
+TTL_BY_KIND: dict[str, int | None] = {
+    KIND_CONTEXT: DEFAULT_TTL_SECONDS,      # a route-hour's weather and notices
+    KIND_FOG: DEFAULT_TTL_SECONDS,          # a station-hour's visibility
+    KIND_BOARD: DEFAULT_TTL_SECONDS,        # a live board, stale within the hour
+    KIND_RAILRADAR: DEFAULT_TTL_SECONDS,    # a quota-protecting response cache
+    KIND_TRIP: None,                        # the user's own saved journey
+}
+
+
+def kind_of(key: str) -> str:
+    """The kind inside a "gt:<kind>:..." key.
+
+    A key that does not carry the project's prefix has no kind this table
+    knows, and `ttl_for` then falls back to expiring it rather than keeping it
+    forever: an unrecognised key is far likelier to be a new cache than a new
+    user record.
+    """
+    parts = key.split(":", 2)
+    if len(parts) >= 2 and parts[0] == KEY_PREFIX:
+        return parts[1]
+    return ""
 
 
 def table_name() -> str | None:
@@ -94,9 +129,24 @@ class _Counters:
 class CacheStore:
     """Base: a keyed store with its own idea of expiry."""
 
+    ttl_seconds: int = DEFAULT_TTL_SECONDS
+
     def read(self, key: str) -> Any: ...
     def write(self, key: str, value: Any) -> None: ...
     def size(self) -> int: ...
+
+    def ttl_for(self, key: str) -> int | None:
+        """Seconds this key should live for, or None for no expiry at all.
+
+        A kind the table does not know about falls back to the store's own TTL
+        rather than to "forever": an unrecognised key is far more likely to be
+        a new cache than a new kind of user record, and the safe default for a
+        cache is to expire.
+        """
+        kind = kind_of(key)
+        if kind in TTL_BY_KIND:
+            return TTL_BY_KIND[kind]
+        return self.ttl_seconds
 
     def session(self) -> _Counters:
         """A per-request view. Callers use this, never the store directly."""
@@ -115,7 +165,7 @@ class MemoryStore(CacheStore):
         if row is None:
             return None
         ttl, value = row
-        if ttl <= time.time():
+        if ttl is not None and ttl <= time.time():
             # Same rule as DynamoDB's: expired is absent, whatever is still
             # physically present.
             del self._store[key]
@@ -123,7 +173,9 @@ class MemoryStore(CacheStore):
         return value
 
     def write(self, key: str, value: Any) -> None:
-        self._store[key] = (expiry(self.ttl_seconds), value)
+        seconds = self.ttl_for(key)
+        self._store[key] = (expiry(seconds) if seconds is not None else None,
+                            value)
 
     def size(self) -> int:
         return len(self._store)
@@ -135,7 +187,7 @@ class DynamoStore(CacheStore):
     def __init__(self, table: str, *, region: str | None = None,
                  ttl_seconds: int = DEFAULT_TTL_SECONDS, client: Any = None):
         self.table = table
-        self.ttl_seconds = ttl_seconds
+        self.ttl_seconds = ttl_seconds      # fallback for unrecognised kinds
         self._client = client
         self._region = region or os.environ.get("GATETIME_REGION",
                                                "ap-southeast-2")
@@ -163,7 +215,12 @@ class DynamoStore(CacheStore):
         item = got.get("Item")
         if not item:
             return None
-        if int(item.get("ttl", {}).get("N", "0")) <= time.time():
+        # A MISSING ttl means "never expires", not "expired in 1970". Reading
+        # it as 0 would make every saved journey invisible the moment it was
+        # written -- the item would be there and the application would deny it
+        # exists.
+        raw_ttl = item.get("ttl", {}).get("N")
+        if raw_ttl is not None and int(raw_ttl) <= time.time():
             return None                     # expired, deletion pending
         try:
             return json.loads(item["body"]["S"])
@@ -175,12 +232,12 @@ class DynamoStore(CacheStore):
             body = json.dumps(value, default=_jsonable, sort_keys=True)
         except Exception:                                  # noqa: BLE001
             return
+        item: dict[str, Any] = {"pk": {"S": key}, "body": {"S": body}}
+        seconds = self.ttl_for(key)
+        if seconds is not None:
+            item["ttl"] = {"N": str(expiry(seconds))}
         try:
-            self.client.put_item(TableName=self.table, Item={
-                "pk": {"S": key},
-                "ttl": {"N": str(expiry(self.ttl_seconds))},
-                "body": {"S": body},
-            })
+            self.client.put_item(TableName=self.table, Item=item)
             self._written += 1
         except Exception:                                  # noqa: BLE001
             return                          # an unwritable cache is still a cache

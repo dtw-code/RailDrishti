@@ -35,8 +35,7 @@
         "StringEquals": {
           "aws:RequestTag/Project": "GateTime"
         }
-      },
-      "_comment": "Creating a tagged API also authorises apigateway:POST on /tags/<encoded api arn>, which the simulator does not reveal and only a real CreateApi call exposes."
+      }
     },
     {
       "Sid": "HttpApiRead",
@@ -55,8 +54,7 @@
         "apigateway:PATCH",
         "apigateway:DELETE"
       ],
-      "Resource": "arn:aws:apigateway:ap-southeast-2::/apis/*",
-      "_comment": "/apis/* only, NOT the bare /apis collection. The first draft allowed POST on both, which let an untagged API be created and made the tag condition above decorative."
+      "Resource": "arn:aws:apigateway:ap-southeast-2::/apis/*"
     },
     {
       "Sid": "DenyApiGatewayEverythingButHttpApis",
@@ -66,8 +64,7 @@
         "arn:aws:apigateway:ap-southeast-2::/apis/*",
         "arn:aws:apigateway:ap-southeast-2::/tags/arn%3Aaws%3Aapigateway%3Aap-southeast-2%3A%3A%2Fv2%2Fapis%2F*"
       ],
-      "Action": "apigateway:*",
-      "_comment": "Scoped to apigateway:* on purpose. The first draft of this statement used NotAction with NotResource, which denies every OTHER service on every other resource -- it would have revoked Lambda and S3 from this role."
+      "Action": "apigateway:*"
     },
     {
       "Sid": "DenyApiGatewayBillableAndSensitiveFeatures",
@@ -95,11 +92,9 @@
         "dynamodb:PutItem",
         "dynamodb:DeleteItem",
         "dynamodb:Query",
-        "dynamodb:TagResource",
-        "dynamodb:ListTagsOfResource"
+        "dynamodb:TagResource"
       ],
-      "Resource": "arn:aws:dynamodb:ap-southeast-2:801356803040:table/gatetime-*",
-      "_comment": "Scoped to table/gatetime-* rather than *. The A3 lesson applied before the fact: narrow to the resource AWS lets you name, and verify the narrowing with SimulateCustomPolicy on the candidate document before any of it goes live."
+      "Resource": "arn:aws:dynamodb:ap-southeast-2:801356803040:table/gatetime-*"
     },
     {
       "Sid": "ArtefactStorage",
@@ -178,8 +173,7 @@
         "account:GetAccountInformation",
         "freetier:GetAccountPlanState"
       ],
-      "Resource": "*",
-      "_comment": "Read-only. The checkpoint verifies free-tier eligibility itself rather than trusting a figure quoted from a privileged session."
+      "Resource": "*"
     },
     {
       "Sid": "DenyExpensiveInfrastructure",

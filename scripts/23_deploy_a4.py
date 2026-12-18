@@ -13,6 +13,7 @@ own blast radius.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -30,6 +31,8 @@ REGION = os.environ.get("GATETIME_REGION", "ap-southeast-2")
 PROFILE = os.environ.get("GATETIME_AWS_PROFILE", "gatetime")
 DEPLOY_ROLE = f"arn:aws:iam::{ACCOUNT}:role/GateTimeDeployRole"
 FUNCTION = "gatetime-api"
+BUCKET = f"gatetime-artefacts-{ACCOUNT}"
+KEY = "deploy/gatetime-api.zip"
 
 
 def main(argv: list[str]) -> int:
@@ -63,6 +66,7 @@ def main(argv: list[str]) -> int:
             KeySchema=CONFIG["KeySchema"],
             AttributeDefinitions=CONFIG["AttributeDefinitions"],
             DeletionProtectionEnabled=CONFIG["DeletionProtectionEnabled"],
+            OnDemandThroughput=CONFIG["OnDemandThroughput"],
             Tags=CONFIG["Tags"])
         print(f"created table {TABLE}")
         for _ in range(60):
@@ -82,9 +86,30 @@ def main(argv: list[str]) -> int:
         print(f"TTL already {ttl['TimeToLiveStatus']} on "
               f"{ttl.get('AttributeName')!r}")
 
-    # ---- 3. point the function at it ---------------------------------------
+    # ---- 3. the A4 application code ----------------------------------------
+    # Over 50 MB, so it goes through S3; Lambda will not take a zip this size
+    # on a direct upload.
+    if "--skip-code" not in argv:
+        s3 = boto3.client("s3", **kw)
+        zip_path = ROOT / "deploy" / "gatetime-api.zip"
+        digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+        print(f"uploading {zip_path.name} "
+              f"({zip_path.stat().st_size:,} B, sha256 {digest[:16]}…)")
+        s3.upload_file(str(zip_path), BUCKET, KEY)
+        lam.update_function_code(FunctionName=FUNCTION, S3Bucket=BUCKET,
+                                 S3Key=KEY, Publish=False)
+        for _ in range(90):
+            c = lam.get_function_configuration(FunctionName=FUNCTION)
+            if c["LastUpdateStatus"] != "InProgress":
+                break
+            time.sleep(2)
+        print(f"code updated: {c['LastUpdateStatus']}, "
+              f"CodeSize {c['CodeSize']:,} B")
+
+    # ---- 4. point the function at the table ---------------------------------
     cfg = lam.get_function_configuration(FunctionName=FUNCTION)
     env = dict(cfg.get("Environment", {}).get("Variables", {}))
+    before = dict(env)
     if env.get("GATETIME_CACHE_TABLE") != TABLE:
         env["GATETIME_CACHE_TABLE"] = TABLE
         lam.update_function_configuration(
@@ -95,6 +120,12 @@ def main(argv: list[str]) -> int:
                     FunctionName=FUNCTION)["LastUpdateStatus"] == "Successful":
                 break
             time.sleep(2)
+        after = lam.get_function_configuration(
+            FunctionName=FUNCTION)["Environment"]["Variables"]
+        lost = {k: v for k, v in before.items() if after.get(k) != v}
+        assert not lost, f"environment overwritten, lost: {lost}"
+        print(f"environment merged, {len(before)} existing variables intact: "
+              f"{sorted(before)}")
     else:
         print("function already points at the table")
 
