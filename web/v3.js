@@ -168,6 +168,14 @@
    * here, beside the other formatters, so the renderer holds no arithmetic on
    * a probability at all -- the same separation query.js keeps for v2. A null
    * is "not enough data", never 0%. */
+  /** p_miss, read as the traveller asks it. 100 minus the ROUNDED miss
+     figure, so the two always agree wherever both appear. riskText stays:
+     a cancellation rate is a risk and reads as one. */
+  function onTimeText(pMiss) {
+    if (pMiss === null || pMiss === undefined) return "not enough data";
+    return (100 - Math.round(pMiss * 100)) + "%";
+  }
+
   function riskText(pMiss) {
     if (pMiss === null || pMiss === undefined) return "not enough data";
     return Math.round(pMiss * 100) + "%";
@@ -286,6 +294,7 @@
     delayText: delayText,
     recoveredText: recoveredText,
     riskText: riskText,
+    onTimeText: onTimeText,
     successText: successText,
     statusText: statusText,
     visibilityText: visibilityText,

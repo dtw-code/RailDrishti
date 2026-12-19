@@ -72,7 +72,7 @@ def check(label: str, passed: bool, detail: str = "") -> None:
 
 def main() -> int:
     started = time.perf_counter()
-    print("\nGateTime — incremental refresh"
+    print("\nRailDrishti — incremental refresh"
           + ("  (dry run: nothing is written)" if DRY else "") + "\n")
 
     have = recent.local_days()

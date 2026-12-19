@@ -349,7 +349,7 @@ else:
     print(f"  URL: {origin}")
 
     body = urllib.request.urlopen(origin, timeout=30).read().decode("utf-8")
-    check("the public URL serves the page over HTTPS", "GateTime" in body,
+    check("the public URL serves the page over HTTPS", "RailDrishti" in body,
           f"{len(body)} bytes")
     check("it is this bundle, not a placeholder",
           'src="query.js"' in body and "Assess the trains" in body)

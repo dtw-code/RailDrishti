@@ -1,4 +1,4 @@
-/* Query building and formatting for GateTime.
+/* Query building and formatting for RailDrishti.
  *
  * Deliberately free of DOM access so the checkpoint can run it under node and
  * assert the things that actually break:
@@ -47,6 +47,18 @@
     return n > 600 ? 600 : n;
   }
 
+  /** Is this pair inside the history the Tier 1 engine was validated on?
+
+     ORIGINS and DESTS stay exactly as they were: /search really does reject
+     anything else, with a 422, so searchUrl's guard below is the truth and
+     not a client-side opinion. This only lets the page ASK the question
+     before it sends a request it knows will fail, and choose the endpoint
+     that can answer for the pair it was given. */
+  function inCorridor(from, to) {
+    return Object.prototype.hasOwnProperty.call(ORIGINS, String(from || "").toUpperCase())
+      && Object.prototype.hasOwnProperty.call(DESTS, String(to || "").toUpperCase());
+  }
+
   function searchUrl(apiBase, p) {
     if (!(p.from in ORIGINS)) throw new Error("unknown origin: " + p.from);
     if (!(p.to in DESTS)) throw new Error("unknown destination: " + p.to);
@@ -75,6 +87,14 @@
     }
   }
 
+  /** p_miss, read as the traveller asks it. 100 minus the ROUNDED miss
+     figure, so the two always agree wherever both appear. riskText stays:
+     a cancellation rate is a risk and reads as one. */
+  function onTimeText(pMiss) {
+    if (pMiss === null || pMiss === undefined) return "not enough data";
+    return (100 - Math.round(pMiss * 100)) + "%";
+  }
+
   function riskText(pMiss) {
     if (pMiss === null || pMiss === undefined) return "not enough data";
     return Math.round(pMiss * 100) + "%";
@@ -99,9 +119,11 @@
 
   return {
     ORIGINS: ORIGINS, DESTS: DESTS, IST: IST,
+    inCorridor: inCorridor,
     deadlineIso: deadlineIso, clampLastMile: clampLastMile,
     searchUrl: searchUrl, healthUrl: healthUrl,
-    aspect: aspect, riskText: riskText, bufferText: bufferText,
+    aspect: aspect, riskText: riskText, onTimeText: onTimeText,
+    bufferText: bufferText,
     clockText: clockText
   };
 }));

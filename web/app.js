@@ -1,4 +1,4 @@
-/* GateTime — the page. Rendering only: every number shown here comes from the
+/* RailDrishti — the page. Rendering only: every number shown here comes from the
    API exactly as the API sent it. Nothing is rounded into a different verdict,
    and nothing is computed client-side except layout.
 
@@ -36,18 +36,72 @@
     unlit: "help"
   };
 
-  function fill(select, options) {
+  /* ---- the station fields ---------------------------------------------
+     Once two dropdowns of the eight corridor stations; now open to all
+     9,923, by code or name, with /stations supplying suggestions.
+     The corridor itself has not moved: /search is still fixed to it by the
+     API, which answers 422 for anything else. What changed is that an
+     off-corridor pair now goes to /recommend, which covers the whole index
+     and says plainly it has no validated probability. See submit. */
+
+  function seedOptions(listId, options) {
+    var dl = document.getElementById(listId);
     Object.keys(options).forEach(function (code) {
       var o = document.createElement("option");
       o.value = code;
-      o.textContent = options[code] + " (" + code + ")";
-      select.appendChild(o);
+      o.label = options[code] + " (" + code + ")";
+      dl.appendChild(o);
     });
   }
 
-  fill(document.getElementById("from"), Q.ORIGINS);
-  fill(document.getElementById("to"), Q.DESTS);
+  seedOptions("from-options", Q.ORIGINS);
+  seedOptions("to-options", Q.DESTS);
   document.getElementById("to").value = "NDLS";
+  document.getElementById("from").value = "LKO";
+
+  /* Debounced, and only once there is enough to search on. A datalist
+     rather than a custom popup, so the keyboard, the screen reader and the
+     phone keyboard behave as the platform already makes them behave. */
+  function wireStationLookup(inputId, listId, seed) {
+    var input = document.getElementById(inputId);
+    var list = document.getElementById(listId);
+    var timer = null;
+    var lastQuery = "";
+
+    input.addEventListener("input", function () {
+      var q = input.value.trim();
+      input.value = q.toUpperCase();
+      if (q.length < 2 || q.toUpperCase() === lastQuery) return;
+      lastQuery = q.toUpperCase();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(function () {
+        fetch(V3.stationsUrl(CFG.apiBase, q, 12),
+              { headers: { accept: "application/json" } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (!d || !d.matches) return;
+            list.textContent = "";
+            d.matches.forEach(function (m) {
+              var o = document.createElement("option");
+              o.value = m.code;
+              o.label = m.name + " (" + m.code + ")";
+              list.appendChild(o);
+            });
+          })
+          .catch(function () { /* suggestions are a convenience, not a gate */ });
+      }, 220);
+    });
+
+    // An empty field offers the corridor again.
+    input.addEventListener("focus", function () {
+      if (input.value.trim()) return;
+      list.textContent = "";
+      seedOptions(listId, seed);
+    });
+  }
+
+  wireStationLookup("from", "from-options", Q.ORIGINS);
+  wireStationLookup("to", "to-options", Q.DESTS);
 
   var dateEl = document.getElementById("date");
   if (!dateEl.value) {
@@ -325,7 +379,7 @@
     var figures = el("div", "lg:col-span-4 grid grid-cols-3 gap-gutter-md "
       + "border-t lg:border-t-0 lg:border-l border-dark-outline-variant "
       + "pt-gutter-md lg:pt-0 lg:pl-gutter-lg");
-    figures.appendChild(metric("Misses deadline", Q.riskText(t.p_miss),
+    figures.appendChild(metric("On time for you", Q.onTimeText(t.p_miss),
       "aspect-ink", t.n_runs + " recorded runs"));
     figures.appendChild(metric("Median delay",
       t.median_delay === null || t.median_delay === undefined
@@ -469,7 +523,50 @@
     conditions.hidden = false;
   }
 
-  function render(data, params) {
+  /* /recommend nests the two records; /search is flat. This only moves
+     fields. Nothing is recomputed, and a null stays null -- landing in the
+     "not enough data" state already built for a thin record. */
+  function asSearchShape(data) {
+    return {
+      contract_version: data.contract_version,
+      data_version: data.index_newest_day,
+      as_of: data.generated_at,
+      deadline: data.deadline,
+      context: data.context || { warnings: [] },
+      message: data.message,
+      coverage_note: (data.trains || []).reduce(function (acc, t) {
+        var h = t.historical || {};
+        return acc || (h.coverage === "outside_validated_history" ? h.note : null);
+      }, null),
+      trains: (data.trains || []).map(function (t) {
+        var h = t.historical || {};
+        var r = t.recent || {};
+        return {
+          train_number: t.train_number,
+          train_name: t.train_name,
+          dest_code: t.dest_code,
+          sched_arrival: t.sched_arrival,
+          slack_min: t.slack_min,
+          p_miss: h.p_miss,
+          status: h.status,
+          n_runs: h.n_runs,
+          median_delay: h.median_delay,
+          p90_delay: h.p90_delay,
+          range_low: h.range_low,
+          range_high: h.range_high,
+          cancel_rate: h.cancel_rate,
+          verdict: h.verdict,
+          // Off-corridor the API's reason IS the coverage note.
+          reason: h.coverage === "outside_validated_history"
+            ? h.note : (h.reason || r.data_note),
+          warnings: t.warnings || [],
+          is_cancelled: t.is_cancelled || false
+        };
+      })
+    };
+  }
+
+  function render(data, params, offCorridor) {
     trainsEl.textContent = "";
     if (!data.trains || !data.trains.length) {
       results.hidden = true;
@@ -483,9 +580,13 @@
     });
     resultsHead.textContent =
       data.trains.length + " trains, " + params.from + " to " + params.to
-      + " on " + params.date + ", ranked by the chance of missing "
-      + params.time + ".";
+      + " on " + params.date
+      + (offCorridor
+         ? ", by scheduled arrival. No validated risk is offered for this pair."
+         : ", ranked by the chance of arriving in time for "
+            + params.time + ".");
     results.hidden = false;
+    renderCoverage(offCorridor ? data.coverage_note : null);
     if (shell) shell.classList.remove("is-home");
     renderWarnings(data.context);
     provenance.textContent =
@@ -493,6 +594,29 @@
       + data.data_version + " · assessed as of " + data.as_of
       + (CFG.usingOverride ? " · API override: " + CFG.apiBase : "");
     say("");
+  }
+
+  /* Said once, above the cards, in the API's own words: why the
+     percentage is absent for this pair. */
+  function renderCoverage(note) {
+    var box = document.getElementById("coverage-notice");
+    if (!box) return;
+    box.textContent = "";
+    if (!note) { box.hidden = true; return; }
+    box.hidden = false;
+    box.setAttribute("data-aspect", "unlit");
+    var row = el("div", "flex items-start gap-gutter-sm rounded-md border "
+      + "p-gutter-md aspect-wash aspect-edge");
+    row.appendChild(icon("info"));
+    var body = el("div", "flex flex-col gap-1");
+    body.appendChild(el("p", "font-body text-body-md text-dark-on-surface",
+      "Outside the validated corridor."));
+    body.appendChild(el("p", "font-body text-body-sm "
+      + "text-dark-on-surface-variant", note
+      || "No probability is offered for this pair; the recent record is "
+         + "unaffected."));
+    row.appendChild(body);
+    box.appendChild(row);
   }
 
   function explain(response, body) {
@@ -516,15 +640,42 @@
       say("Pick a date and the time you need to be there.", "error");
       return;
     }
+    params.from = String(params.from || "").trim().toUpperCase();
+    params.to = String(params.to || "").trim().toUpperCase();
+    if (!params.from || !params.to) {
+      say("Enter a station to leave from and one to arrive at.", "error");
+      return;
+    }
+    if (params.from === params.to) {
+      say("Those are the same station.", "error");
+      return;
+    }
+
+    /* Two endpoints, chosen by what can answer for this pair. In the
+       corridor /search carries the validated historical risk. Outside it
+       /search answers 422 -- the corridor is fixed in the API, not here --
+       while /recommend covers every station. So an off-corridor pair still
+       gets its trains, recent record and arrival times; what it does not
+       get is a probability, because none has been validated for it. The
+       API says so itself, per train, and that wording is what is shown. */
+    var corridor = Q.inCorridor(params.from, params.to);
     var url;
     try {
-      url = Q.searchUrl(CFG.apiBase, params);
+      url = corridor
+        ? Q.searchUrl(CFG.apiBase, params)
+        : V3.recommendUrl(CFG.apiBase, {
+            from: params.from, to: params.to, date: params.date,
+            time: params.time, lastMileMin: params.lastMileMin, trips: 5
+          });
     } catch (err) {
       say(err.message, "error");
       return;
     }
     submit.disabled = true;
-    say("Checking recorded arrivals for " + params.date + "…");
+    say(corridor
+      ? "Checking recorded arrivals for " + params.date + "…"
+      : "Outside the validated corridor — checking the recent record for "
+        + params.from + " to " + params.to + "…");
     fetch(url, { headers: { "accept": "application/json" } })
       .then(function (r) {
         return r.json().catch(function () { return null; }).then(function (b) {
@@ -532,7 +683,9 @@
           return b;
         });
       })
-      .then(function (data) { render(data, params); })
+      .then(function (data) {
+        render(corridor ? data : asSearchShape(data), params, !corridor);
+      })
       .catch(function (err) {
         results.hidden = true;
         say(err.message === "Failed to fetch"

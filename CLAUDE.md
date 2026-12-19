@@ -1,11 +1,11 @@
-# GateTime — project instructions
+# RailDrishti — project instructions
 
 Train-delay risk assessment against a personal deadline, Lucknow → Delhi
 corridor. See `PLAN.md` for the full plan, evidence and checkpoint history.
 
 ---
 
-<!-- BEGIN GateTime financial and security restrictions -->
+<!-- BEGIN RailDrishti financial and security restrictions -->
 
 ## Financial and security restrictions (binding, all sessions)
 
@@ -39,7 +39,7 @@ session. They are not defaults to be re-derived or relaxed.
 - SNS **SMS** notifications (per-message cost, no free tier) — use **SES**
 - Paid subscriptions or Marketplace products
 - Scheduled jobs beyond those the plan justifies
-- Demonstration or sample resources unrelated to GateTime, including anything
+- Demonstration or sample resources unrelated to RailDrishti, including anything
   the AWS Agent Toolkit setup documentation suggests building as a first test
 
 ### Always apply when creating resources
@@ -57,8 +57,8 @@ session. They are not defaults to be re-derived or relaxed.
 - **Application deployment region** and the **Agent Toolkit endpoint region**
   are different things and must not be conflated.
 - The AWS Agent Toolkit control plane is **us-east-1 only**. That is the
-  toolkit's own service, not where GateTime runs.
-- GateTime's application region is recorded in `PLAN.md` §8. Do not change it
+  toolkit's own service, not where RailDrishti runs.
+- RailDrishti's application region is recorded in `PLAN.md` §8. Do not change it
   without checking service availability in the target region first.
 
 ### Process
@@ -73,7 +73,7 @@ session. They are not defaults to be re-derived or relaxed.
   cleanup never depends on memory.
 - Prefer read-only AWS calls. Treat any write as requiring justification.
 
-<!-- END GateTime financial and security restrictions -->
+<!-- END RailDrishti financial and security restrictions -->
 
 ---
 

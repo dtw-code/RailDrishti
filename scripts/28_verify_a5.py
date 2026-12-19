@@ -121,7 +121,7 @@ def main() -> int:
     # then applies the rewrite, so follow it rather than judging the 301.
     status, _, body = get(f"{origin}/a/path/that/does/not/exist/")
     check("an unknown path serves the page, not an Amplify error page",
-          "GateTime" in body and "Assess the trains" in body,
+          "RailDrishti" in body and "Assess the trains" in body,
           f"{status}, {len(body)} bytes of our own index.html")
     if status != 200:
         limitation("the 404-200 rewrite keeps the 404 status",

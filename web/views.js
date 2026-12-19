@@ -143,7 +143,7 @@
       histBox.appendChild(el("h4", null, "Longer history"));
       if (hist.available) {
         histBox.appendChild(el("p", "evidence-lead",
-          "Misses this deadline about " + V.riskText(hist.p_miss) +
+          "Meets this deadline about " + V.onTimeText(hist.p_miss) +
           " of the time"));
         var hb = el("dl", "facts");
         [["Verdict", hist.verdict],

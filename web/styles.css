@@ -1636,6 +1636,10 @@ input[type="date"]::-webkit-calendar-picker-indicator,
   visibility: visible;
 }
 
+.fixed {
+  position: fixed;
+}
+
 .absolute {
   position: absolute;
 }
@@ -2414,6 +2418,22 @@ input[type="date"]::-webkit-calendar-picker-indicator,
 .selection\:text-dark-on-primary::selection {
   --tw-text-opacity: 1;
   color: rgb(6 24 38 / var(--tw-text-opacity, 1));
+}
+
+.placeholder\:normal-case::-moz-placeholder {
+  text-transform: none;
+}
+
+.placeholder\:normal-case::placeholder {
+  text-transform: none;
+}
+
+.placeholder\:text-dark-on-surface-variant\/60::-moz-placeholder {
+  color: rgb(148 163 184 / 0.6);
+}
+
+.placeholder\:text-dark-on-surface-variant\/60::placeholder {
+  color: rgb(148 163 184 / 0.6);
 }
 
 .hover\:border-dark-outline:hover {

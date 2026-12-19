@@ -180,8 +180,16 @@ check("the feasibility panel still refuses to multiply the legs together",
       "never by multiplying" in prose)
 
 # The design's results card labels its headline figure "Cleared 94%", the
-# complement of what the API sends. Deriving it would be a probability
-# computed in the page, so the tile states the quantity that arrived.
+# complement of what the API sends. R1 shipped the API's own quantity,
+# "Misses deadline", rather than derive it. The owner has since asked for
+# the complement -- which is what the design had -- so the page now shows
+# it, and this check guards HOW rather than WHETHER.
+#
+# A complement is safe where the original is: it is the same evidence read
+# the other way round, not a second opinion. What would not be safe is two
+# roundings drifting apart, so onTimeText subtracts the ROUNDED miss figure
+# and never rounds (1 - p) on its own. riskText survives for the
+# cancellation rate, which is a risk and reads as one.
 def code_of(name: str) -> str:
     """The file with its comments removed.
 
@@ -193,9 +201,19 @@ def code_of(name: str) -> str:
 
 
 app_code = code_of("app.js").lower()
-check("the headline figure names the quantity the API actually sends",
-      "misses deadline" in app_code and "cleared" not in app_code,
-      "the design's 'Cleared' tile is the complement of p_miss and is not derived")
+query_code = code_of("query.js")
+v3_code = code_of("v3.js")
+check("the headline figure is the complement, and says so",
+      "on time for you" in app_code and "misses deadline" not in app_code,
+      "the tile reads 'On time for you', as the design had it")
+check("the complement subtracts the rounded figure, never its own",
+      all("(100 - Math.round(pMiss * 100))" in c
+          for c in (query_code, v3_code)),
+      "so the miss and on-time figures can never disagree by a point")
+check("the miss wording survives where the quantity is a risk",
+      "function riskText" in query_code
+      and "riskText(t.cancel_rate)" in code_of("app.js"),
+      "a cancellation rate is not inverted")
 
 # --------------------------------------------------------------------------
 section("R.4b — the recent record, folded into the run log")

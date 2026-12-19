@@ -1,6 +1,6 @@
 # U4 post-deployment report — 19 Dec 2026
 
-GateTime's nationwide upgrade (U1–U6), including the multi-train feasibility
+RailDrishti's nationwide upgrade (U1–U6), including the multi-train feasibility
 check, is deployed and serving. The automated refresh mechanism is implemented
 and was demonstrated reaching a warm Lambda container without a deployment.
 

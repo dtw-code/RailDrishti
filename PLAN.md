@@ -1,4 +1,4 @@
-# GateTime — verified build plan
+# RailDrishti — verified build plan
 
 Researched 17 Dec 2026. Every factual claim below was checked against the live
 docs; where I could not verify something I say so explicitly.
@@ -560,7 +560,7 @@ the writeup is not enough. README with architecture diagram and data
 attributions. Budget still under $1.
 
 Stretch items — **fog replay** first, it's the strongest demo beat you have
-("here is a real foggy night last winter; here is what GateTime would have told
+("here is a real foggy night last winter; here is what RailDrishti would have told
 you") — then recheck/alerts, then last mile. Attempt none of them before C12.
 
 ---
@@ -1000,7 +1000,7 @@ by more than 0.3**. That is correct behaviour — Tier 2 knows the train is
 already late — but the UI must *explain* the change ("was 18%, now 71%: this
 train left Kanpur 80 minutes down"), never silently swap one number for another.
 
-### Consequence: GateTime is a statistical engine, not an ML product
+### Consequence: RailDrishti is a statistical engine, not an ML product
 
 At **both** tiers the empirical baseline beat the trained model. That is the
 honest finding, it is consistent, and it makes the build dramatically smaller.
@@ -1627,7 +1627,7 @@ artefact load. The function's own warm duration is still 45 ms.
 ##### The deploy role, narrowed rather than merely verified
 
 `apigateway:*` on `*` is gone. In its place: `apigateway:POST` on `/apis`
-**conditioned on `aws:RequestTag/Project = GateTime`**, `GET` on `/apis` and
+**conditioned on `aws:RequestTag/Project = RailDrishti`**, `GET` on `/apis` and
 `/apis/*`, `POST`/`PATCH`/`DELETE` on `/apis/*` only, and a deny on every
 apigateway action outside that allowlist. Verified by simulation: creating an
 API **untagged or wrongly tagged is denied**, and `/domainnames`, `/vpclinks`,
@@ -1960,13 +1960,13 @@ found it, asserts afterwards that none of them moved, and refuses to leave
   the only header sent is `accept`, the function's environment holds no key,
   and `/health` names no ARN or account id.
 - **Nothing unnecessary exists**: one Lambda, one HTTP API, one Amplify app,
-  one bucket, one log group — all GateTime's.
+  one bucket, one log group — all RailDrishti's.
 - **The guardrails are as A0–A4 left them**: throttle 5/5, access logging off,
   DynamoDB on-demand with TTL and a 10/10 ceiling, logs at 7-day retention, no
   VPC, both budgets in place at $0.00 spend.
 
 **Not met, stated rather than reclassified:**
-- **The `404-200` rewrite keeps the 404.** An unknown path serves GateTime's
+- **The `404-200` rewrite keeps the 404.** An unknown path serves RailDrishti's
   own `index.html`, but with status 404. The page has no client-side routes, so
   nothing depends on it, and `UpdateApp` is denied by design — changing the
   rule would mean recreating the app and changing the public URL.
@@ -2024,7 +2024,7 @@ policy, so Mumbai is **not available on this account**. All eight services the
 plan needs were verified reachable in **`ap-southeast-2` (Sydney)** by
 read-only call, and that is now the application region. The Agent Toolkit
 control plane is `us-east-1` and the SCP exempts it; that is the toolkit's own
-service, not where GateTime runs. Every region reference above has been
+service, not where RailDrishti runs. Every region reference above has been
 corrected.
 
 Two budgets were created, both excluding credits, both reading $0.00:

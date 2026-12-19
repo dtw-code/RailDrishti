@@ -1,4 +1,4 @@
-# GateTime — upgrade feasibility assessment and phased plan
+# RailDrishti — upgrade feasibility assessment and phased plan
 
 Prepared 18 Dec 2026, against the repository at commit `e6fcf27` (checkpoint A5
 closed, frontend public). **Nothing in the deployment has been modified.** This
@@ -1236,7 +1236,7 @@ any case. **Nothing in AWS was touched.**
 A sixth feature, requested after U3 closed: **Check Feasibility** for a journey
 made of up to four connecting train legs across up to three interchange
 stations — `A → B → C → D → E`. The traveller picks a train per leg and a
-required transfer buffer per interchange; GateTime reconstructs the last 4–5
+required transfer buffer per interchange; RailDrishti reconstructs the last 4–5
 *comparable whole journeys* and reports whether each connection, and the
 journey as a whole, would actually have worked.
 
@@ -1564,7 +1564,7 @@ alignment keyed on `start_date` pairs the wrong runs, and this one does not.
 A constructed three-leg journey where each connection is made on **4 of 5**
 journeys:
 
-| where the two misses fall | per-connection | product would say | **GateTime says** |
+| where the two misses fall | per-connection | product would say | **RailDrishti says** |
 | --- | --- | --- | --- |
 | different journeys | 4 of 5 and 4 of 5 | 3.2 of 5 (64 %) | **3 of 5** |
 | the same journey | 4 of 5 and 4 of 5 | 3.2 of 5 (64 %) | **4 of 5** |

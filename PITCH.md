@@ -1,4 +1,4 @@
-# GateTime — 3-minute pitch
+# RailDrishti — 3-minute pitch
 
 Spoken portion: **457 words**, ≈ 3:00 at 150 words/min. Timings are cumulative.
 Every number below is measured by this project's own scripts and is cited in
@@ -32,7 +32,7 @@ Every number below is measured by this project's own scripts and is cited in
 
 ## 1:05 — 1:55 · The solution
 
-> GateTime works **backwards from your deadline**, not forwards from the
+> RailDrishti works **backwards from your deadline**, not forwards from the
 > timetable. You tell it: Lucknow to Delhi, 18 December, through the gate by
 > 8:30, forty minutes for the last mile. It ranks every train on the corridor by
 > one number — **the probability you miss it.**
@@ -55,7 +55,7 @@ Every number below is measured by this project's own scripts and is cited in
 > baseline by **0.4 minutes**; live, it was nearly twice as bad as assuming the
 > delay holds.
 >
-> So we **shipped the baseline.** GateTime is a statistical engine, not an ML
+> So we **shipped the baseline.** RailDrishti is a statistical engine, not an ML
 > product; the model stays in the repo as the ablation evidence. Fog and
 > congestion are shown as context — they never move a number, because we could
 > not validate that they should.
@@ -82,14 +82,14 @@ Thirty-second answer, in the room:
 > Live status is the answer to a question you only get to ask once it is too
 > late to act on it.
 >
-> And even on the day: they hand you "ninety minutes late." GateTime hands you
+> And even on the day: they hand you "ninety minutes late." RailDrishti hands you
 > "seventy-one percent chance you miss your 8:30 gate," which already includes
 > your forty-minute last mile — and tells you which of the other eleven trains
 > is the better bet. One is a measurement. The other is a decision.
 
 The three separations, if pressed:
 
-| | live-status apps | GateTime |
+| | live-status apps | RailDrishti |
 | --- | --- | --- |
 | **Question** | where is this train | will I clear my gate |
 | **When it helps** | after departure | at booking, ≥72 h out — and after |
@@ -111,7 +111,7 @@ Supporting points, strongest first:
 **Concede this, early and plainly** — it is more convincing than resisting it:
 
 - For *"where is my train right now"*, those apps are better, and we do not
-  compete. GateTime **consumes** the same live state via RailRadar.
+  compete. RailDrishti **consumes** the same live state via RailRadar.
 - Our live tier is deliberately a thin layer on that signal: persistence plus a
   per-train empirical remaining-delay distribution, because we tested a model
   there and **it lost**. So the live-tier claim is the deadline framing and the
@@ -137,4 +137,4 @@ Supporting points, strongest first:
 - **Cut first if long:** the calibration sentence at 1:50. Keep "it lost, so we
   shipped the baseline" — that is the differentiator.
 - **Thirty seconds spare?** Add: calibration below 30 minutes is over-confident,
-  so GateTime only quotes 60-minute thresholds and above.
+  so RailDrishti only quotes 60-minute thresholds and above.

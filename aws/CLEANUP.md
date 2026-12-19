@@ -1,4 +1,4 @@
-# GateTime teardown
+# RailDrishti teardown
 
 Account `801356803040`, region `ap-southeast-2`, profile `gatetime`.
 

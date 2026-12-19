@@ -1,8 +1,8 @@
-# GateTime
+# RailDrishti
 
 Will you reach the gate on time?
 
-GateTime works backwards from the moment you *must* arrive — an exam gate, an
+RailDrishti works backwards from the moment you *must* arrive — an exam gate, an
 interview, a flight — and tells you which train will actually get you there,
 given that train's own record and the fog forecast along its route.
 

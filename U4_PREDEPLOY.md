@@ -110,10 +110,10 @@ What the charge is: Cost Explorer reports total December cost across all
 services as **$0.0000009**, and the usage breakdown shows `USE1-APIRequest`
 at **11 requests**. The Cost Explorer API costs **$0.01 per request**. Eleven
 requests, eleven cents. **The spend is the cost of querying the cost**, not of
-running GateTime. Producing this report added a few more; the next reading will
+running RailDrishti. Producing this report added a few more; the next reading will
 be around $0.15.
 
-Nothing GateTime's deployed infrastructure does is costing anything:
+Nothing RailDrishti's deployed infrastructure does is costing anything:
 
 | usage, 1–19 Dec, region `ap-southeast-2` | quantity | cost |
 | --- | --- | --- |

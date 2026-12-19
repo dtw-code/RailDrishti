@@ -14,10 +14,10 @@ Design source: Stitch project **Railway Portal Homepage Redesign**
 
 | Stitch screen | node id | maps to |
 | --- | --- | --- |
-| GateTime — Homepage | `node_10198903509718691180` | `assess` panel, empty state |
-| GateTime — Corridor Results | `node_927931511370984938` | `assess` panel, result state |
-| GateTime — Train Report | `node_3327635607064298767` | `report` panel |
-| GateTime — Check Feasibility | `node_15518740343945867201` | `connect` panel |
+| RailDrishti — Homepage | `node_10198903509718691180` | `assess` panel, empty state |
+| RailDrishti — Corridor Results | `node_927931511370984938` | `assess` panel, result state |
+| RailDrishti — Train Report | `node_3327635607064298767` | `report` panel |
+| RailDrishti — Check Feasibility | `node_15518740343945867201` | `connect` panel |
 
 Four HTML files, 128 KB, dark theme only (`<html class="dark">`), built on
 Tailwind utilities plus a 6 KB `tailwind.config.js` that defines every token
@@ -522,3 +522,75 @@ than deleted — the intent behind it is still worth holding:
 
 Bundle **188,266 B** of 200,000 — 11,734 to spare. No overflow at 375 px, and
 the hero decodes.
+
+## 10. RailDrishti, and the station fields opened
+
+Three changes, all above the API line. No engine, contract or AWS resource
+was touched.
+
+### The rename
+
+`GateTime` is now `RailDrishti` wherever it is *seen*: the page title, the
+brand, the footer, and 33 occurrences across the docs. It is unchanged
+wherever it is *matched*: the `Project=GateTime` tag that IAM gates on, the
+`GateTimeDeployRole` / `GateTimePolicy` family, `gatetime-web`, the
+`gatetime-*` ARNs, the `gatetime` CLI profile, the `GATETIME_*` environment
+variables and the `gatetime/` package.
+
+That split is not timidity. `amplify:UpdateApp` and `iam:CreateRole` are both
+denied to the deploy role, so renaming the infrastructure is a delete and
+recreate — a new appId, and therefore a new public URL. The product name and
+the resource names are different things and only one of them is on screen.
+
+The first attempt at the doc rename got this wrong: a regex that matched the
+product name also rewrote `--profile gatetime`, the artefacts bucket, the
+`Value=GateTime` tag filter and an inline policy name — inside `CLEANUP.md`,
+where a wrong name is worse than no name. It was reverted whole. The second
+pass refuses any line carrying a command, an ARN, a flag or a tag filter, and
+the 29 `--profile gatetime` occurrences were asserted present afterwards.
+
+Three assertions moved with the name: `24_checkpoint_A5` and `28_verify_a5`
+check the served page for it, and `33_refresh_index` prints it.
+
+### Any station, and what each one can answer
+
+The two dropdowns are gone. Both fields take any of the 9,923 stations in the
+index, by code or by name, with suggestions from `/stations` (debounced,
+datalist, so the platform's own keyboard and screen-reader behaviour is kept).
+An empty field re-offers the corridor.
+
+What the fields could not do is make `/search` answer for a pair it was not
+validated on — it returns 422, and the corridor is fixed in the API, not in
+the page. But `/recommend` covers the whole index. So the submit handler now
+picks the endpoint that can answer:
+
+| pair | endpoint | what is shown |
+| --- | --- | --- |
+| in corridor | `/search` | unchanged: validated risk, ranked |
+| anywhere else | `/recommend` | trains, recent record, arrival times; **no probability** |
+
+Off-corridor the API sets `historical.available: false`,
+`coverage: "outside_validated_history"` and `p_miss: null`, and supplies its
+own note. `asSearchShape` moves those fields into the card shape and
+recomputes nothing; a null stays null and lands in the "not enough data"
+state that already existed. The note is shown once above the cards, in the
+API's words. Verified live: HWH → BBS returns 18 trains and no number.
+
+### The headline figure is now the complement
+
+`3% miss` reads as `97% on time`. The Stitch design had this first — it
+labelled the tile "Cleared 94%" — and R1 deliberately refused to derive it.
+The owner asked for it, which is the design's own framing, so it ships.
+
+`onTimeText` subtracts the **rounded** miss figure rather than rounding
+`1 - p` separately, so the two can never disagree by a point. `riskText`
+survives for the cancellation rate, which is a risk and reads as one. The
+colour is unaffected: aspect comes from `verdict`, never from the number.
+
+The R check that forbade this was rewritten rather than deleted — it now
+guards how the complement is derived, as three checks where there was one.
+
+### Bundle
+
+199,725 B of 200,000 — 275 B to spare. R reports this as a stated limitation
+at 99%. The next sizeable addition needs the limit revisited, not nudged.
