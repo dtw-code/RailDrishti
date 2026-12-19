@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GateTime — Check Feasibility (LKO → CNB → NDLS)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .dark-ambient-bg {
+      background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.06) 0%, rgba(5, 8, 13, 0) 45%),
+                  linear-gradient(135deg, #020305 0%, #05080D 55%, #0A131F 100%);
+    }
+    @keyframes interchange-pulse {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.28);
+        border-color: rgba(56, 189, 248, 0.45);
+      }
+      50% {
+        box-shadow: 0 0 0 5px rgba(56, 189, 248, 0);
+        border-color: rgba(56, 189, 248, 0.85);
+      }
+    }
+    .btn-interchange-attention {
+      animation: interchange-pulse 2.4s ease-in-out infinite;
+    }
+    .btn-interchange-attention:hover {
+      animation: none;
+    }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-screen flex flex-col dark-ambient-bg">
+
+    <!-- Top Navigation Bar (Matched verbatim to Homepage & Train Report shell) -->
+    <header class="w-full border-b border-dark-outline-variant bg-dark-surface-container-lowest/80">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-md flex items-center justify-between gap-gutter-md">
+        <a href="../gatetime-home/GateTimeHome.html" class="flex items-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-sm">
+          <span class="material-symbols-outlined text-headline-md text-dark-primary" aria-hidden="true">train</span>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tracking-tight">GateTime</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums px-1.5 py-0.5 rounded bg-dark-surface-container-high border border-dark-outline-variant">IST</span>
+        </a>
+
+        <nav aria-label="Primary" class="hidden md:flex items-center gap-gutter-lg">
+          <a href="../gatetime-home/GateTimeHome.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Corridors</span>
+          </a>
+          <a href="../gatetime-results/GateTimeResults.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Deadline risk</span>
+          </a>
+          <a href="../gatetime-train-report/GateTimeTrainReport.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Train report</span>
+          </a>
+          <a href="../gatetime-feasibility/GateTimeFeasibility.html" aria-current="page" class="font-label text-label-md text-dark-primary transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Check feasibility</span>
+          </a>
+          <a href="#methodology" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Methodology</span>
+          </a>
+          <span class="h-4 w-px bg-dark-outline-variant" aria-hidden="true"></span>
+          <span id="nav-route-summary" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">LKO → CNB → NDLS</span>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content: Check Feasibility -->
+    <main id="feasibility-main" class="flex-1 w-full">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
+
+        <!-- Page Intro -->
+        <section class="flex flex-col gap-gutter-xs">
+          <div class="inline-flex items-center gap-gutter-sm">
+            <span class="inline-block w-2 h-2 rounded-full bg-dark-primary" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary uppercase tracking-wider">MULTI-LEG RECONSTRUCTION</span>
+          </div>
+          <h1 data-design-text-token="headline-lg" class="font-display text-headline-lg text-dark-on-surface">Check feasibility</h1>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant max-w-3xl text-pretty">
+            A journey with changes is only as reliable as its weakest connection. This reconstructs the last few comparable journeys end to end and counts how many would have held together — never by multiplying the connections' success rates together.
+          </p>
+        </section>
+
+        <!-- Full-Row Vertical Telemetry Layout: Top = Itinerary Builder, Bottom = Reconstructed Interchange Verdict & Table -->
+        <div class="flex flex-col gap-gutter-xl">
+
+          <!-- TOP SECTION: Full-Row Itinerary Builder -->
+          <section aria-label="Itinerary builder" class="w-full">
+            <form id="feasibility-form" onsubmit="return false;" class="flex flex-col gap-gutter-md">
+
+              <!-- Run Parameters Bar (Full Row) -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-md grid grid-cols-1 sm:grid-cols-12 gap-gutter-md items-end">
+                <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="sm:col-span-4 lg:col-span-3 flex flex-col gap-gutter-xs w-full">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Leaving on</span>
+                  <input
+                    id="leaving-on-input"
+                    type="date"
+                    value="2026-12-20"
+                    class="w-full px-3 py-2 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary transition-colors duration-state-change ease-state-change"
+                  >
+                </label>
+
+                <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="sm:col-span-4 lg:col-span-3 flex flex-col gap-gutter-xs w-full">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Journeys to reconstruct</span>
+                  <input
+                    id="journeys-count-input"
+                    type="number"
+                    min="5"
+                    max="30"
+                    value="10"
+                    class="w-full px-3 py-2 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary transition-colors duration-state-change ease-state-change"
+                  >
+                </label>
+
+                <div class="sm:col-span-4 lg:col-span-6 flex sm:flex-col sm:items-end justify-between sm:justify-end gap-1 pb-1">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">LKO → CNB → NDLS</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">2 legs, 1 interchange</span>
+                </div>
+              </div>
+
+              <!-- Legs & Interchange Stack (Full Row) -->
+              <div id="legs-container" class="flex flex-col">
+
+                <!-- LEG 1 -->
+                <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-md flex flex-col gap-gutter-md">
+                  <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <div class="flex items-center gap-gutter-sm">
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary px-2 py-0.5 rounded bg-dark-surface-container-high border border-dark-outline-variant">LEG 1</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">LKO → CNB</span>
+                    </div>
+                    <button type="button" class="font-label text-label-md text-dark-primary hover:text-dark-on-surface transition-colors duration-state-change ease-state-change inline-flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-body-md" aria-hidden="true">train</span>
+                      <span>list trains for this leg</span>
+                    </button>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-12 gap-gutter-md">
+                    <label class="sm:col-span-4 flex flex-col gap-gutter-xs">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">From</span>
+                      <input
+                        type="text"
+                        value="LKO"
+                        class="w-full px-3 py-2 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md uppercase focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"
+                      >
+                    </label>
+                    <label class="sm:col-span-4 flex flex-col gap-gutter-xs">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">To</span>
+                      <input
+                        type="text"
+                        value="CNB"
+                        class="w-full px-3 py-2 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md uppercase focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"
+                      >
+                    </label>
+                    <label class="sm:col-span-4 flex flex-col gap-gutter-xs">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Train</span>
+                      <input
+                        type="text"
+                        value="12419"
+                        class="w-full px-3 py-2 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"
+                      >
+                    </label>
+                  </div>
+                </div>
+
+                <!-- INTERCHANGE CONNECTOR -->
+                <div class="relative pl-8 py-3 flex items-center">
+                  <div class="absolute left-4 top-0 bottom-0 w-px bg-dark-outline-variant" aria-hidden="true"></div>
+                  <div class="absolute left-4 top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-dark-surface border-2 border-dark-primary" aria-hidden="true"></div>
+                  <div class="w-full bg-dark-surface-container border border-dark-outline-variant rounded-md px-gutter-md py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+                    <div class="flex flex-col">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">Minimum change time at CNB</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">Buffer required at Kanpur Central before the connecting train departs</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <input
+                        id="min-change-input"
+                        type="number"
+                        min="5"
+                        max="240"
+                        value="30"
+                        aria-label="Minimum change time at CNB, minutes"
+                        class="w-24 px-3 py-2 bg-dark-surface-container-low text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums text-right focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"
+                      >
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant">min</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- LEG 2 -->
+                <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-md flex flex-col gap-gutter-md">
+                  <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <div class="flex items-center gap-gutter-sm">
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary px-2 py-0.5 rounded bg-dark-surface-container-high border border-dark-outline-variant">LEG 2</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">CNB → NDLS</span>
+                    </div>
+                    <button type="button" class="font-label text-label-md text-dark-primary hover:text-dark-on-surface transition-colors duration-state-change ease-state-change inline-flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-body-md" aria-hidden="true">train</span>
+                      <span>list trains for this leg</span>
+                    </button>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-12 gap-gutter-md">
+                    <label class="sm:col-span-4 flex flex-col gap-gutter-xs">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">From</span>
+                      <input
+                        type="text"
+                        value="CNB"
+                        class="w-full px-3 py-2 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md uppercase focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"
+                      >
+                    </label>
+                    <label class="sm:col-span-4 flex flex-col gap-gutter-xs">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">To</span>
+                      <input
+                        type="text"
+                        value="NDLS"
+                        class="w-full px-3 py-2 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md uppercase focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"
+                      >
+                    </label>
+                    <label class="sm:col-span-4 flex flex-col gap-gutter-xs">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Train</span>
+                      <input
+                        type="text"
+                        value="12561"
+                        class="w-full px-3 py-2 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"
+                      >
+                    </label>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- Full-Row Builder Actions Bar -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+                <div class="flex flex-wrap items-center gap-gutter-sm">
+                  <button
+                    id="add-interchange-btn"
+                    type="button"
+                    class="btn-interchange-attention inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-dark-surface-container hover:bg-dark-surface-container-high text-dark-on-surface border border-dark-primary/50 hover:border-dark-primary rounded-md font-label text-label-md transition-colors duration-state-change ease-state-change"
+                  >
+                    <span class="material-symbols-outlined text-body-md text-dark-primary" aria-hidden="true">add</span>
+                    <span>Add an interchange</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-dark-surface-container hover:bg-dark-surface-container-high text-dark-on-surface-variant hover:text-dark-on-surface border border-dark-outline-variant rounded-md font-label text-label-md transition-colors duration-state-change ease-state-change"
+                  >
+                    <span class="material-symbols-outlined text-body-md" aria-hidden="true">remove</span>
+                    <span>Remove the last</span>
+                  </button>
+                </div>
+
+                <button
+                  id="check-feasibility-btn"
+                  data-component-id="button-primary"
+                  data-component-type="button"
+                  data-component-variant="primary"
+                  type="submit"
+                  class="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 bg-dark-primary text-dark-on-primary rounded-md font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary"
+                >
+                  <span>Check feasibility</span>
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+                </button>
+              </div>
+
+            </form>
+          </section>
+
+          <!-- BOTTOM SECTION: Full-Row Interchange Verdict & Reconstructed Journeys -->
+          <section aria-label="Interchange feasibility results" class="w-full flex flex-col gap-gutter-lg">
+
+            <!-- Interchange Verdict Hero Card -->
+            <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-lg">
+
+              <!-- Verdict Header -->
+              <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-gutter-md">
+                <div class="flex flex-col gap-gutter-xs">
+                  <div class="inline-flex items-center gap-gutter-sm">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary uppercase tracking-wider">INTERCHANGE 01</span>
+                    <span class="text-dark-outline-variant" aria-hidden="true">·</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">12419 → 12561</span>
+                  </div>
+                  <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">
+                    Change at CNB · <span class="text-dark-on-surface-variant font-normal">Kanpur Central</span>
+                  </h2>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant tabular-nums">
+                    Scheduled change time <span class="text-dark-on-surface font-medium">129 min</span> · You asked for at least <span id="asked-min-display" class="text-dark-on-surface font-medium">30 min</span>
+                  </p>
+                </div>
+
+                <!-- Outcome Ratio Badge -->
+                <div id="verdict-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-success-container/60 border border-success/40 shrink-0">
+                  <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+                  <span id="verdict-ratio-text" data-design-text-token="mono-md" class="font-mono text-mono-md text-success font-bold tabular-nums">10 OF 10 MADE</span>
+                </div>
+              </div>
+
+              <!-- 5 KPI Telemetry Tiles (Full Row) -->
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-gutter-md">
+                <div class="bg-dark-surface-container border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Made</span>
+                  <span id="kpi-made" data-design-text-token="headline-md" class="font-mono text-headline-md text-success tabular-nums">10</span>
+                </div>
+                <div class="bg-dark-surface-container border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Missed</span>
+                  <span id="kpi-missed" data-design-text-token="headline-md" class="font-mono text-headline-md text-dark-on-surface tabular-nums">0</span>
+                </div>
+                <div class="bg-dark-surface-container border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Shortest observed</span>
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface font-bold tabular-nums">85 min</span>
+                </div>
+                <div class="bg-dark-surface-container border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Median observed</span>
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-primary font-bold tabular-nums">155.5 min</span>
+                </div>
+                <div class="col-span-2 sm:col-span-1 bg-dark-surface-container border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Longest observed</span>
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface font-bold tabular-nums">246 min</span>
+                </div>
+              </div>
+
+            </div>
+
+            <!-- Reconstructed Journeys Table Card (Full Row) -->
+            <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase tracking-wider">RECONSTRUCTED END-TO-END RUNS</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">10 comparable journeys</span>
+              </div>
+
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-dark-outline-variant font-mono text-mono-sm text-dark-on-surface-variant uppercase">
+                      <th class="py-3 pr-6 font-normal">Journey</th>
+                      <th class="py-3 pr-6 font-normal">Arrived</th>
+                      <th class="py-3 pr-6 font-normal">Connection left</th>
+                      <th class="py-3 pr-6 font-normal text-right">Change time</th>
+                      <th class="py-3 font-normal text-right">Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody id="runs-tbody" class="divide-y divide-dark-outline-variant/60 font-mono text-mono-sm tabular-nums">
+                    <!-- Populated via JS for interactive threshold recalculation -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </section>
+
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer Methodology Note (Matched verbatim to Homepage & Train Report shell) -->
+    <footer id="methodology" class="border-t border-dark-outline-variant bg-dark-surface-container-lowest/70">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant max-w-2xl text-pretty">
+          Risk comes from recorded arrivals on this corridor, not from a forecast of this particular train. A verdict is a frequency, not a promise.
+        </p>
+        <div class="flex items-center gap-gutter-md">
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">LKO · NDLS</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums">GATETIME</span>
+        </div>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const runs = [
+        { date: "2026-12-17", arrived: "08:04 IST", left: "10:12 IST", changeMin: 128 },
+        { date: "2026-12-16", arrived: "08:47 IST", left: "10:12 IST", changeMin: 85 },
+        { date: "2026-12-15", arrived: "07:38 IST", left: "10:21 IST", changeMin: 163 },
+        { date: "2026-12-14", arrived: "07:12 IST", left: "10:12 IST", changeMin: 180 },
+        { date: "2026-12-13", arrived: "08:19 IST", left: "10:15 IST", changeMin: 116 },
+        { date: "2026-12-12", arrived: "06:34 IST", left: "10:40 IST", changeMin: 246 },
+        { date: "2026-12-11", arrived: "07:44 IST", left: "10:12 IST", changeMin: 148 },
+        { date: "2026-12-10", arrived: "07:10 IST", left: "10:18 IST", changeMin: 188 },
+        { date: "2026-12-09", arrived: "07:21 IST", left: "10:12 IST", changeMin: 171 },
+        { date: "2026-12-08", arrived: "08:11 IST", left: "10:14 IST", changeMin: 123 }
+      ];
+
+      const tbody = document.getElementById("runs-tbody");
+      const minInput = document.getElementById("min-change-input");
+      const form = document.getElementById("feasibility-form");
+
+      function renderRuns(minChange) {
+        let madeCount = 0;
+        let missedCount = 0;
+        tbody.innerHTML = "";
+
+        runs.forEach(function (r) {
+          const isMade = r.changeMin >= minChange;
+          if (isMade) madeCount++;
+          else missedCount++;
+
+          const tr = document.createElement("tr");
+          tr.className = "hover:bg-dark-surface-container/60 transition-colors duration-state-change ease-state-change";
+
+          const badgeHtml = isMade
+            ? '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-success-container/60 border border-success/40 text-success">made</span>'
+            : '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-dark-error-container/60 border border-dark-error/40 text-dark-error">missed</span>';
+
+          tr.innerHTML =
+            '<td class="py-2.5 pr-4 text-dark-on-surface">' + r.date + '</td>' +
+            '<td class="py-2.5 pr-4 text-dark-on-surface-variant">' + r.arrived + '</td>' +
+            '<td class="py-2.5 pr-4 text-dark-on-surface-variant">' + r.left + '</td>' +
+            '<td class="py-2.5 pr-4 text-right text-dark-on-surface">' + r.changeMin + ' min</td>' +
+            '<td class="py-2.5 text-right">' + badgeHtml + '</td>';
+
+          tbody.appendChild(tr);
+        });
+
+        document.getElementById("asked-min-display").textContent = minChange + " min";
+        document.getElementById("kpi-made").textContent = madeCount;
+        document.getElementById("kpi-missed").textContent = missedCount;
+
+        const ratioText = document.getElementById("verdict-ratio-text");
+        const verdictBadge = document.getElementById("verdict-badge");
+        const verdictDot = verdictBadge.querySelector("span.rounded-full");
+        ratioText.textContent = madeCount + " OF " + runs.length + " MADE";
+
+        if (missedCount === 0) {
+          verdictBadge.className = "inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-success-container/60 border border-success/40 shrink-0";
+          verdictDot.className = "w-2 h-2 rounded-full bg-success";
+          ratioText.className = "font-mono text-mono-md text-success font-bold tabular-nums";
+        } else if (madeCount >= 7) {
+          verdictBadge.className = "inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-dark-secondary-container/60 border border-dark-secondary/40 shrink-0";
+          verdictDot.className = "w-2 h-2 rounded-full bg-dark-secondary";
+          ratioText.className = "font-mono text-mono-md text-dark-secondary font-bold tabular-nums";
+        } else {
+          verdictBadge.className = "inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-dark-error-container/60 border border-dark-error/40 shrink-0";
+          verdictDot.className = "w-2 h-2 rounded-full bg-dark-error";
+          ratioText.className = "font-mono text-mono-md text-dark-error font-bold tabular-nums";
+        }
+      }
+
+      renderRuns(30);
+
+      form.addEventListener("submit", function () {
+        const val = parseInt(minInput.value, 10);
+        renderRuns(isNaN(val) ? 30 : Math.max(5, Math.min(240, val)));
+      });
+      minInput.addEventListener("input", function () {
+        const val = parseInt(minInput.value, 10);
+        if (!isNaN(val) && val >= 5 && val <= 240) {
+          renderRuns(val);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

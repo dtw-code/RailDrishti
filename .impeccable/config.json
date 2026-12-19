@@ -1,0 +1,20 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "instrument sans",
+        "createdAt": "2026-12-19T14:41:10.584Z",
+        "reason": "The Stitch design's body/label/title face (design/stitch/tailwind.config.js). The brief was to use the supplied design exactly; the typeface is not ours to choose."
+      },
+      {
+        "rule": "overused-font",
+        "value": "space grotesk",
+        "createdAt": "2026-12-19T14:41:11.207Z",
+        "reason": "The Stitch design's display/headline face (design/stitch/tailwind.config.js). Same reason: the design was supplied and is to be reproduced as given."
+      }
+    ]
+  }
+}

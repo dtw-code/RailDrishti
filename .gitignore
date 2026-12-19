@@ -17,3 +17,8 @@ build/
 
 # The deployment package: 61.5 MB, rebuilt by scripts/a2_build_zip.py.
 deploy/
+
+# R1: the Tailwind toolchain that compiles design/ into web/styles.css.
+# The compiled CSS is committed; node_modules is not.
+design/node_modules/
+design/package-lock.json

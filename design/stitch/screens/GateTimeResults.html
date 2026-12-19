@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GateTime — Corridor Results (LKO → NDLS)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .dark-ambient-bg {
+      background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.06) 0%, rgba(5, 8, 13, 0) 45%),
+                  linear-gradient(135deg, #020305 0%, #05080D 55%, #0A131F 100%);
+    }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-screen flex flex-col dark-ambient-bg">
+
+    <!-- Top Navigation Bar (Matched verbatim to Homepage shell) -->
+    <header class="w-full border-b border-dark-outline-variant bg-dark-surface-container-lowest/80">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-md flex items-center justify-between gap-gutter-md">
+        <a href="../gatetime-home/GateTimeHome.html" class="flex items-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-sm">
+          <span class="material-symbols-outlined text-headline-md text-dark-primary" aria-hidden="true">train</span>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tracking-tight">GateTime</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums px-1.5 py-0.5 rounded bg-dark-surface-container-high border border-dark-outline-variant">IST</span>
+        </a>
+
+        <nav aria-label="Primary" class="hidden md:flex items-center gap-gutter-lg">
+          <a href="../gatetime-home/GateTimeHome.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Corridors</span>
+          </a>
+          <a href="../gatetime-results/GateTimeResults.html" aria-current="page" class="font-label text-label-md text-dark-primary transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Deadline risk</span>
+          </a>
+          <a href="../gatetime-train-report/GateTimeTrainReport.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Train report</span>
+          </a>
+          <a href="../gatetime-feasibility/GateTimeFeasibility.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Check feasibility</span>
+          </a>
+          <a href="#methodology" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Methodology</span>
+          </a>
+          <span class="h-4 w-px bg-dark-outline-variant" aria-hidden="true"></span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">LKO → NDLS</span>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content: Corridor Results -->
+    <main id="results-ledger" class="flex-1 w-full">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
+
+        <!-- Query Context Header & Summary Strip -->
+        <section class="flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-lg pb-gutter-lg border-b border-dark-outline-variant">
+          <div class="flex flex-col gap-gutter-sm">
+            <a
+              href="../gatetime-home/GateTimeHome.html"
+              class="inline-flex items-center gap-1.5 text-dark-primary hover:text-dark-on-surface transition-colors duration-state-change ease-state-change w-fit focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-sm"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">Modify search</span>
+            </a>
+
+            <h1 data-design-text-token="headline-lg" class="font-display text-headline-lg text-dark-on-surface text-balance">
+              Lucknow Charbagh (LKO) → New Delhi (NDLS)
+            </h1>
+
+            <div class="flex flex-wrap items-center gap-x-gutter-md gap-y-gutter-xs text-dark-on-surface-variant">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">ARRIVAL DATE: 21 DEC 2026</span>
+              <span class="text-dark-outline" aria-hidden="true">·</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">DEADLINE: 09:00 IST</span>
+              <span class="text-dark-outline" aria-hidden="true">·</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">DOOR TRANSFER: 45 MIN</span>
+              <span class="text-dark-outline" aria-hidden="true">·</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums">STATION CUTOFF: 08:15 IST</span>
+            </div>
+          </div>
+
+          <!-- Glanceable Corridor Telemetry Summary -->
+          <div class="grid grid-cols-3 gap-gutter-sm shrink-0">
+            <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md px-gutter-md py-gutter-sm flex flex-col gap-0.5">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Evaluated</span>
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums">4 trains</span>
+            </div>
+            <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md px-gutter-md py-gutter-sm flex flex-col gap-0.5">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Best odds</span>
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-success tabular-nums">94%</span>
+            </div>
+            <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md px-gutter-md py-gutter-sm flex flex-col gap-0.5">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Sample</span>
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-primary tabular-nums">90 days</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Filter Bar -->
+        <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+          <div role="group" aria-label="Filter trains by verdict" class="flex flex-wrap items-center gap-gutter-sm">
+            <button
+              type="button"
+              data-filter="all"
+              class="filter-btn px-3.5 py-1.5 rounded-md border border-dark-primary bg-dark-primary/15 text-dark-primary font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+            >
+              <span data-design-text-token="label-md">All trains (4)</span>
+            </button>
+            <button
+              type="button"
+              data-filter="safe"
+              class="filter-btn px-3.5 py-1.5 rounded-md border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface hover:border-dark-outline font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+            >
+              <span data-design-text-token="label-md">Safe (2)</span>
+            </button>
+            <button
+              type="button"
+              data-filter="tight"
+              class="filter-btn px-3.5 py-1.5 rounded-md border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface hover:border-dark-outline font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+            >
+              <span data-design-text-token="label-md">Tight (1)</span>
+            </button>
+            <button
+              type="button"
+              data-filter="risky"
+              class="filter-btn px-3.5 py-1.5 rounded-md border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface hover:border-dark-outline font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+            >
+              <span data-design-text-token="label-md">Risky (1)</span>
+            </button>
+          </div>
+
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">
+            RANKED BY DEADLINE CLEARANCE RATE
+          </span>
+        </section>
+
+        <!-- Ranked Train Results List -->
+        <section id="train-results-list" class="flex flex-col gap-gutter-md">
+
+          <!-- Train 1: 12229 Lucknow Mail (Safe) -->
+          <article
+            data-verdict="safe"
+            data-component-id="card-elevated"
+            data-component-type="card"
+            data-component-variant="elevated"
+            class="train-card bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ease-state-change hover:border-dark-primary/60"
+          >
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center">
+              <!-- Identity & Schedule -->
+              <div class="lg:col-span-5 flex flex-col gap-gutter-xs">
+                <div class="flex flex-wrap items-center gap-gutter-sm">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums px-2 py-0.5 rounded bg-dark-surface-container border border-dark-outline-variant">12229</span>
+                  <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">Lucknow Mail</h2>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary uppercase">Safest pick</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-gutter-sm text-dark-on-surface-variant pt-1">
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">LKO 22:00</span>
+                  <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">arrow_forward</span>
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">NDLS 06:45</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">· 8h 45m</span>
+                </div>
+
+                <!-- Arrival spread visual bar relative to 08:15 cutoff -->
+                <div class="pt-2 flex flex-col gap-1">
+                  <div class="flex items-center justify-between">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Median +9m · 90th pct +28m</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-success tabular-nums">Door ~07:39 IST</span>
+                  </div>
+                  <div class="relative w-full h-1.5 bg-dark-surface-container-highest rounded-full overflow-hidden">
+                    <div class="h-full bg-success rounded-full w-[94%]"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Probability & Telemetry Metrics -->
+              <div class="lg:col-span-4 grid grid-cols-3 gap-gutter-md border-t lg:border-t-0 lg:border-l border-dark-outline-variant pt-gutter-md lg:pt-0 lg:pl-gutter-lg">
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Cleared</span>
+                  <span data-design-text-token="headline-lg" class="font-display text-headline-lg text-success tabular-nums">94%</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">56 / 60 runs</span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Median delay</span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums pt-1">+9 min</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">06:54 IST</span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Margin</span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums pt-1">+81 min</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">before 09:00</span>
+                </div>
+              </div>
+
+              <!-- Verdict & Progressive Disclosure Trigger -->
+              <div class="lg:col-span-3 flex items-center justify-between lg:justify-end gap-gutter-md border-t lg:border-t-0 border-dark-outline-variant pt-gutter-md lg:pt-0">
+                <span data-design-text-token="label-md" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-success/15 text-success border border-success/30 font-label text-label-md">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+                  Safe
+                </span>
+                <button
+                  type="button"
+                  aria-expanded="false"
+                  class="toggle-details-btn inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-primary hover:border-dark-primary font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+                >
+                  <span data-design-text-token="label-md">Run log</span>
+                  <span class="material-symbols-outlined text-title-md transition-transform duration-state-change" aria-hidden="true">expand_more</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Collapsible Run Log Details -->
+            <div hidden class="details-panel pt-gutter-md border-t border-dark-outline-variant grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Recent 5 arrivals</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">+6m · +12m · On time · +19m · +8m</span>
+              </div>
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Worst 90-day delay</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">+54 min (arrived 07:39 IST)</span>
+              </div>
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Primary bottleneck</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">Ghaziabad–NDLS outer signal (avg +7m)</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Train 2: 12429 Lucknow AC SF Express (Safe) -->
+          <article
+            data-verdict="safe"
+            data-component-id="card-elevated"
+            data-component-type="card"
+            data-component-variant="elevated"
+            class="train-card bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ease-state-change hover:border-dark-primary/60"
+          >
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center">
+              <div class="lg:col-span-5 flex flex-col gap-gutter-xs">
+                <div class="flex flex-wrap items-center gap-gutter-sm">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums px-2 py-0.5 rounded bg-dark-surface-container border border-dark-outline-variant">12429</span>
+                  <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">Lucknow AC SF Express</h2>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-gutter-sm text-dark-on-surface-variant pt-1">
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">LKO 23:25</span>
+                  <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">arrow_forward</span>
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">NDLS 07:25</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">· 8h 00m</span>
+                </div>
+
+                <div class="pt-2 flex flex-col gap-1">
+                  <div class="flex items-center justify-between">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Median +14m · 90th pct +38m</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-success tabular-nums">Door ~08:24 IST</span>
+                  </div>
+                  <div class="relative w-full h-1.5 bg-dark-surface-container-highest rounded-full overflow-hidden">
+                    <div class="h-full bg-success rounded-full w-[86%]"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lg:col-span-4 grid grid-cols-3 gap-gutter-md border-t lg:border-t-0 lg:border-l border-dark-outline-variant pt-gutter-md lg:pt-0 lg:pl-gutter-lg">
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Cleared</span>
+                  <span data-design-text-token="headline-lg" class="font-display text-headline-lg text-success tabular-nums">86%</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">52 / 60 runs</span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Median delay</span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums pt-1">+14 min</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">07:39 IST</span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Margin</span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums pt-1">+36 min</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">before 09:00</span>
+                </div>
+              </div>
+
+              <div class="lg:col-span-3 flex items-center justify-between lg:justify-end gap-gutter-md border-t lg:border-t-0 border-dark-outline-variant pt-gutter-md lg:pt-0">
+                <span data-design-text-token="label-md" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-success/15 text-success border border-success/30 font-label text-label-md">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+                  Safe
+                </span>
+                <button
+                  type="button"
+                  aria-expanded="false"
+                  class="toggle-details-btn inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-primary hover:border-dark-primary font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+                >
+                  <span data-design-text-token="label-md">Run log</span>
+                  <span class="material-symbols-outlined text-title-md transition-transform duration-state-change" aria-hidden="true">expand_more</span>
+                </button>
+              </div>
+            </div>
+
+            <div hidden class="details-panel pt-gutter-md border-t border-dark-outline-variant grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Recent 5 arrivals</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">+11m · +22m · +8m · +31m · +14m</span>
+              </div>
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Worst 90-day delay</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">+72 min (arrived 08:37 IST)</span>
+              </div>
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Primary bottleneck</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">Moradabad–Hapur single-line crossing</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Train 3: 15707 Amrapali Express (Tight) -->
+          <article
+            data-verdict="tight"
+            data-component-id="card-elevated"
+            data-component-type="card"
+            data-component-variant="elevated"
+            class="train-card bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ease-state-change hover:border-dark-primary/60"
+          >
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center">
+              <div class="lg:col-span-5 flex flex-col gap-gutter-xs">
+                <div class="flex flex-wrap items-center gap-gutter-sm">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums px-2 py-0.5 rounded bg-dark-surface-container border border-dark-outline-variant">15707</span>
+                  <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">Amrapali Express</h2>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-gutter-sm text-dark-on-surface-variant pt-1">
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">LKO 18:05</span>
+                  <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">arrow_forward</span>
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">NDLS 07:40</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">· 13h 35m</span>
+                </div>
+
+                <div class="pt-2 flex flex-col gap-1">
+                  <div class="flex items-center justify-between">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Median +29m · 90th pct +68m</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-secondary tabular-nums">Door ~08:54 IST</span>
+                  </div>
+                  <div class="relative w-full h-1.5 bg-dark-surface-container-highest rounded-full overflow-hidden">
+                    <div class="h-full bg-dark-secondary rounded-full w-[61%]"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lg:col-span-4 grid grid-cols-3 gap-gutter-md border-t lg:border-t-0 lg:border-l border-dark-outline-variant pt-gutter-md lg:pt-0 lg:pl-gutter-lg">
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Cleared</span>
+                  <span data-design-text-token="headline-lg" class="font-display text-headline-lg text-dark-secondary tabular-nums">61%</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">37 / 60 runs</span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Median delay</span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums pt-1">+29 min</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">08:09 IST</span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Margin</span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-secondary tabular-nums pt-1">+6 min</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">before 09:00</span>
+                </div>
+              </div>
+
+              <div class="lg:col-span-3 flex items-center justify-between lg:justify-end gap-gutter-md border-t lg:border-t-0 border-dark-outline-variant pt-gutter-md lg:pt-0">
+                <span data-design-text-token="label-md" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-dark-secondary/15 text-dark-secondary border border-dark-secondary/30 font-label text-label-md">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">warning</span>
+                  Tight
+                </span>
+                <button
+                  type="button"
+                  aria-expanded="false"
+                  class="toggle-details-btn inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-primary hover:border-dark-primary font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+                >
+                  <span data-design-text-token="label-md">Run log</span>
+                  <span class="material-symbols-outlined text-title-md transition-transform duration-state-change" aria-hidden="true">expand_more</span>
+                </button>
+              </div>
+            </div>
+
+            <div hidden class="details-panel pt-gutter-md border-t border-dark-outline-variant grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Recent 5 arrivals</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">+24m · +48m · +17m · +39m · +29m</span>
+              </div>
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Worst 90-day delay</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">+112 min (arrived 09:32 IST)</span>
+              </div>
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Primary bottleneck</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">Kanpur–Aligarh freight precedence</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Train 4: 12565 Bihar Sampark Kranti (Risky) -->
+          <article
+            data-verdict="risky"
+            data-component-id="card-elevated"
+            data-component-type="card"
+            data-component-variant="elevated"
+            class="train-card bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ease-state-change hover:border-dark-primary/60"
+          >
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center">
+              <div class="lg:col-span-5 flex flex-col gap-gutter-xs">
+                <div class="flex flex-wrap items-center gap-gutter-sm">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums px-2 py-0.5 rounded bg-dark-surface-container border border-dark-outline-variant">12565</span>
+                  <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">Bihar Sampark Kranti</h2>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-gutter-sm text-dark-on-surface-variant pt-1">
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">LKO 17:10</span>
+                  <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">arrow_forward</span>
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">NDLS 07:55</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">· 14h 45m</span>
+                </div>
+
+                <div class="pt-2 flex flex-col gap-1">
+                  <div class="flex items-center justify-between">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Median +46m · 90th pct +115m</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-error tabular-nums">Door ~09:26 IST</span>
+                  </div>
+                  <div class="relative w-full h-1.5 bg-dark-surface-container-highest rounded-full overflow-hidden">
+                    <div class="h-full bg-dark-error rounded-full w-[38%]"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lg:col-span-4 grid grid-cols-3 gap-gutter-md border-t lg:border-t-0 lg:border-l border-dark-outline-variant pt-gutter-md lg:pt-0 lg:pl-gutter-lg">
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Cleared</span>
+                  <span data-design-text-token="headline-lg" class="font-display text-headline-lg text-dark-error tabular-nums">38%</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">23 / 60 runs</span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Median delay</span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums pt-1">+46 min</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">08:41 IST</span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Margin</span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-error tabular-nums pt-1">-26 min</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">after 09:00</span>
+                </div>
+              </div>
+
+              <div class="lg:col-span-3 flex items-center justify-between lg:justify-end gap-gutter-md border-t lg:border-t-0 border-dark-outline-variant pt-gutter-md lg:pt-0">
+                <span data-design-text-token="label-md" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-dark-error/15 text-dark-error border border-dark-error/30 font-label text-label-md">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">error</span>
+                  Risky
+                </span>
+                <button
+                  type="button"
+                  aria-expanded="false"
+                  class="toggle-details-btn inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-primary hover:border-dark-primary font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+                >
+                  <span data-design-text-token="label-md">Run log</span>
+                  <span class="material-symbols-outlined text-title-md transition-transform duration-state-change" aria-hidden="true">expand_more</span>
+                </button>
+              </div>
+            </div>
+
+            <div hidden class="details-panel pt-gutter-md border-t border-dark-outline-variant grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Recent 5 arrivals</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">+52m · +94m · +19m · +68m · +41m</span>
+              </div>
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Worst 90-day delay</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">+165 min (arrived 10:40 IST)</span>
+              </div>
+              <div class="bg-dark-surface-container rounded-md p-gutter-md flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">Primary bottleneck</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">Late origination from Darbhanga</span>
+              </div>
+            </div>
+          </article>
+
+        </section>
+
+      </div>
+    </main>
+
+    <!-- Footer Methodology Note (Matched verbatim to Homepage shell) -->
+    <footer id="methodology" class="border-t border-dark-outline-variant bg-dark-surface-container-lowest/70">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant max-w-2xl text-pretty">
+          Risk comes from recorded arrivals on this corridor, not from a forecast of this particular train. A verdict is a frequency, not a promise.
+        </p>
+        <div class="flex items-center gap-gutter-md">
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">LKO · NDLS</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums">GATETIME</span>
+        </div>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    // Filter trains by verdict
+    (function () {
+      const buttons = document.querySelectorAll(".filter-btn");
+      const cards = document.querySelectorAll(".train-card");
+      if (!buttons.length || !cards.length) return;
+
+      buttons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const filter = btn.getAttribute("data-filter");
+          buttons.forEach(function (b) {
+            const active = b === btn;
+            b.className = active
+              ? "filter-btn px-3.5 py-1.5 rounded-md border border-dark-primary bg-dark-primary/15 text-dark-primary font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+              : "filter-btn px-3.5 py-1.5 rounded-md border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface hover:border-dark-outline font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary";
+          });
+
+          cards.forEach(function (card) {
+            const verdict = card.getAttribute("data-verdict");
+            if (filter === "all" || verdict === filter) {
+              card.removeAttribute("hidden");
+            } else {
+              card.setAttribute("hidden", "");
+            }
+          });
+        });
+      });
+    })();
+
+    // Toggle collapsible run log per train
+    (function () {
+      const toggles = document.querySelectorAll(".toggle-details-btn");
+      toggles.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const card = btn.closest(".train-card");
+          if (!card) return;
+          const panel = card.querySelector(".details-panel");
+          const icon = btn.querySelector(".material-symbols-outlined");
+          if (!panel) return;
+
+          const isExpanded = btn.getAttribute("aria-expanded") === "true";
+          if (isExpanded) {
+            btn.setAttribute("aria-expanded", "false");
+            panel.setAttribute("hidden", "");
+            if (icon) icon.style.transform = "rotate(0deg)";
+          } else {
+            btn.setAttribute("aria-expanded", "true");
+            panel.removeAttribute("hidden");
+            if (icon) icon.style.transform = "rotate(180deg)";
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

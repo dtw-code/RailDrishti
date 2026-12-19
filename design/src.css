@@ -1,0 +1,566 @@
+/* Source for web/styles.css. Compiled at author time:  npm run build
+ *
+ * Everything between the Tailwind directives is lifted from the <style> blocks
+ * the four Stitch screens carry inline. Moving them here rather than into the
+ * page keeps index.html smaller, which matters: the whole bundle is asserted
+ * under 200 000 bytes (24_checkpoint_A5.py).
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Verbatim from the Stitch screens: the icon font is sized by the type
+   * scale, so it has to be a 1em box or it drags the line height around. */
+  .material-symbols-outlined,
+  .material-symbols-rounded,
+  .material-symbols-sharp,
+  .material-icons {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
+  }
+
+  /* The page hides panels, result regions and the run logs with [hidden], and
+   * every one of those is also a flex or grid child, whose display would
+   * otherwise win. The design ships this rule for the same reason. */
+  [hidden] {
+    display: none !important;
+  }
+
+  /* The app sets this on the date and time inputs so the picker indicator is
+   * legible against the dark surface; without it the glyph renders near-black.
+   * Chromium only, and harmless elsewhere. */
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.85);
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* The signal aspects. A verdict's colour is declared once, here, keyed on
+   * the aspect the engine's verdict maps to -- not chosen by whichever
+   * renderer happens to be drawing it. The four are exhaustive: query.js
+   * maps every verdict tier1 can return onto one of them, and a verdict that
+   * arrived with no colour would render as plain text, which for "Don't take"
+   * is the one failure that matters.
+   *
+   * The hues are the design's own tokens: success, dark-secondary, dark-error
+   * and dark-on-surface-variant. The /15 wash and /30 edge mirror the weights
+   * the Stitch cards use for their verdict badges.
+   */
+  [data-aspect="go"] {
+    --aspect-ink: #34D399;
+    --aspect-wash: rgba(52, 211, 153, 0.15);
+    --aspect-edge: rgba(52, 211, 153, 0.30);
+  }
+
+  [data-aspect="caution"] {
+    --aspect-ink: #F59E0B;
+    --aspect-wash: rgba(245, 158, 11, 0.15);
+    --aspect-edge: rgba(245, 158, 11, 0.30);
+  }
+
+  [data-aspect="stop"] {
+    --aspect-ink: #F87171;
+    --aspect-wash: rgba(248, 113, 113, 0.15);
+    --aspect-edge: rgba(248, 113, 113, 0.30);
+  }
+
+  [data-aspect="unlit"] {
+    --aspect-ink: #94A3B8;
+    --aspect-wash: rgba(148, 163, 184, 0.15);
+    --aspect-edge: rgba(148, 163, 184, 0.30);
+  }
+
+  .aspect-ink  { color: var(--aspect-ink); }
+  .aspect-fill { background-color: var(--aspect-ink); }
+  .aspect-wash { background-color: var(--aspect-wash); }
+  .aspect-edge { border-color: var(--aspect-edge); }
+
+  /* Two ambient backgrounds, because the Stitch screens carry two: the three
+   * inner screens put the glow at 22% 18%, the homepage at 22% 52%. On one
+   * page the shell keeps the inner-screen value and the home variant is
+   * switched on while the assess panel is in its empty state. */
+  .dark-ambient-bg {
+    background:
+      radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.06) 0%, rgba(5, 8, 13, 0) 45%),
+      linear-gradient(135deg, #020305 0%, #05080D 55%, #0A131F 100%);
+  }
+
+  .dark-ambient-bg.is-home {
+    background:
+      radial-gradient(circle at 22% 52%, rgba(56, 189, 248, 0.07) 0%, rgba(5, 8, 13, 0) 48%),
+      linear-gradient(135deg, #020305 0%, #05080D 55%, #0A131F 100%);
+  }
+}
+
+/* ---- the designs' own keyframes, unchanged -------------------------------- */
+
+@keyframes caret-blink {
+  0%, 49%   { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.typed-caret {
+  animation: caret-blink 0.9s infinite;
+}
+
+@keyframes interchange-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.28);
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(56, 189, 248, 0);
+    border-color: rgba(56, 189, 248, 0.85);
+  }
+}
+
+.btn-interchange-attention {
+  animation: interchange-pulse 2.4s ease-in-out infinite;
+}
+
+.btn-interchange-attention:hover {
+  animation: none;
+}
+
+/* ---- the floor below the design ------------------------------------------
+ * 375 px is the narrowest screen this is expected to work on, and the design's
+ * own breakpoints start at Tailwind's md (768 px). These rules are what holds
+ * between 320 and 480, and the checkpoint looks for this block by name.
+ */
+
+@media (max-width: 30rem) {
+  /* The page margin token is 24px; below 480 that is most of a phone's width
+   * spent on nothing. */
+  .page-shell {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  /* Mono rows of arrival times are tabular and will not wrap mid-figure; let
+   * the row scroll rather than push the layout wider than the screen. */
+  .mono-row-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* A run log is a three-column grid at md and above and a single column
+   * here; its tiles should not also carry desktop padding. */
+  .details-panel > * {
+    padding: 12px;
+  }
+}
+
+/* ---- motion, and the keyboard ---------------------------------------------
+ * The typed headline and the interchange pulse are decoration. Anyone who has
+ * asked the system for less motion gets the end state and no animation. The
+ * homepage design ships the first of these; the rest follow from it.
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  .typed-caret,
+  .btn-interchange-attention {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Tailwind emits a focus-visible variant for every focus-visible: utility the
+ * markup uses, and the design uses them throughout. This is the floor for
+ * anything that has none: a control must never be focusable invisibly. */
+:focus-visible {
+  outline: 2px solid #38BDF8;
+  outline-offset: 2px;
+}
+
+/* ===========================================================================
+ * What views.js renders.
+ *
+ * The train-report and feasibility views build their DOM in JavaScript with
+ * semantic class names -- .journey, .stops, .cx-conn and so on. Those names
+ * are styled here, in the design's own tokens, rather than by rewriting four
+ * hundred lines of renderer into utility-class string concatenation. The
+ * renderers are asserted on their contents (U3: no arithmetic on a
+ * probability, no parsing of a count, no blended figure), so leaving them
+ * untouched is also what keeps those assertions trivially true.
+ * ======================================================================== */
+
+@layer components {
+
+  /* ---- status lines ---------------------------------------------------- */
+  /* views.js writes plain text into these; app.js builds a box. Both have to
+   * read as deliberate rather than as a stray paragraph. */
+  .status:not(:empty) {
+    @apply font-body text-body-md text-dark-on-surface-variant;
+  }
+
+  .status[data-kind="error"]:not(:empty) {
+    @apply text-dark-on-error-container;
+  }
+
+  /* ---- the panel lead paragraphs --------------------------------------- */
+  .basis,
+  .thin,
+  .excluded,
+  .leg-hint,
+  .conditions-note {
+    @apply font-body text-body-sm text-dark-on-surface-variant text-pretty;
+  }
+
+  .thin {
+    @apply text-dark-secondary;
+  }
+
+  /* ---- generic cards --------------------------------------------------- */
+  .cards {
+    @apply flex flex-col gap-gutter-md list-none;
+  }
+
+  .card,
+  .journey,
+  .cx-conn,
+  .cx-risk,
+  .cx-head,
+  .pick,
+  .forecast,
+  .disagree {
+    @apply bg-dark-surface-container-low border border-dark-outline-variant
+           rounded-lg p-gutter-lg flex flex-col gap-gutter-sm;
+  }
+
+  .card[data-recommendable="no"] {
+    @apply border-dashed;
+  }
+
+  .disagree {
+    @apply bg-dark-secondary-container/25 border-dark-secondary/40;
+  }
+
+  .forecast {
+    @apply border-dark-tertiary/40;
+  }
+
+  .card-head,
+  .journey-head {
+    @apply flex flex-wrap items-center justify-between gap-gutter-sm
+           pb-gutter-sm border-b border-dark-outline-variant;
+  }
+
+  .journey-head h3 {
+    @apply font-headline text-headline-md text-dark-on-surface;
+  }
+
+  .card-train,
+  .pick-train {
+    @apply font-headline text-headline-md text-dark-on-surface;
+  }
+
+  .card-time,
+  .cx-leg-date {
+    @apply font-mono text-mono-sm text-dark-on-surface-variant tabular-nums;
+  }
+
+  .outcome {
+    @apply font-mono text-mono-sm text-dark-primary tabular-nums uppercase
+           px-2 py-0.5 rounded bg-dark-surface-container
+           border border-dark-outline-variant;
+  }
+
+  /* A journey that did not complete is not a journey with missing numbers; it
+   * is a different kind of record, and it should not look like the others. */
+  .journey[data-outcome]:not([data-outcome="completed"]) {
+    @apply border-dark-outline-variant/60 bg-dark-surface-container-lowest;
+  }
+
+  .journey[data-outcome]:not([data-outcome="completed"]) .outcome {
+    @apply text-dark-secondary;
+  }
+
+  /* ---- definition lists of figures ------------------------------------- */
+  .facts,
+  .totals {
+    @apply grid gap-x-gutter-md gap-y-gutter-xs m-0;
+    grid-template-columns: auto 1fr;
+  }
+
+  .totals {
+    @apply sm:grid-cols-4 gap-gutter-md;
+  }
+
+  .totals dt,
+  .facts dt {
+    @apply font-label text-label-md text-dark-on-surface-variant;
+  }
+
+  .totals dd,
+  .facts dd {
+    @apply font-mono text-mono-md text-dark-on-surface tabular-nums m-0;
+  }
+
+  .totals dt {
+    @apply sm:row-start-1;
+  }
+
+  .totals dd {
+    @apply sm:row-start-2 font-display text-headline-md;
+  }
+
+  /* ---- the picked train, and the headline rates ------------------------ */
+  .pick-label,
+  .cx-head-label {
+    @apply font-label text-label-md text-dark-on-surface-variant uppercase
+           tracking-wider;
+  }
+
+  .cx-head-rate {
+    @apply font-display text-display-md-mobile md:text-display-md
+           text-dark-primary tabular-nums;
+  }
+
+  .cx-head-sub,
+  .pick-alt {
+    @apply font-mono text-mono-sm text-dark-on-surface-variant tabular-nums;
+  }
+
+  .pick-reason,
+  .evidence-lead {
+    @apply font-body text-body-lg text-dark-on-surface text-pretty;
+  }
+
+  .pick-rule {
+    @apply font-body text-body-sm text-dark-on-surface-variant text-pretty
+           pt-gutter-xs border-t border-dark-outline-variant;
+  }
+
+  /* ---- the two kinds of evidence, side by side and never merged -------- */
+  .evidence {
+    @apply bg-dark-surface-container rounded-md p-gutter-md
+           flex flex-col gap-gutter-xs;
+  }
+
+  .evidence h4 {
+    @apply font-mono text-mono-sm text-dark-on-surface-variant uppercase;
+  }
+
+  /* ---- the stop table -------------------------------------------------- */
+  .stops {
+    @apply w-full border-collapse font-mono text-mono-sm tabular-nums;
+  }
+
+  .stops th {
+    @apply text-left font-normal uppercase text-dark-on-surface-variant
+           pb-3 border-b border-dark-outline-variant whitespace-nowrap;
+  }
+
+  .stops td {
+    @apply py-2 border-b border-dark-outline-variant/50 text-dark-on-surface
+           align-top;
+  }
+
+  .stops .cond {
+    @apply text-dark-on-surface-variant font-body text-body-sm;
+  }
+
+  .worst {
+    @apply font-body text-body-md text-dark-on-surface text-pretty;
+  }
+
+  /* ---- the delay chart ------------------------------------------------- */
+  .progress-chart {
+    @apply w-full h-auto block overflow-visible;
+  }
+
+  .progress-line {
+    fill: none;
+    stroke: #38BDF8;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .progress-dot {
+    fill: #38BDF8;
+  }
+
+  .dot-label,
+  .station-label,
+  .axis-label {
+    @apply font-mono;
+    font-size: 9px;
+    fill: #94A3B8;
+  }
+
+  .dot-label {
+    fill: #F1F5F9;
+  }
+
+  .axis-zero {
+    stroke: #26384F;
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+
+  /* A stop with no record is a gap, not a zero. */
+  .gap-mark {
+    @apply font-mono;
+    font-size: 11px;
+    fill: #F59E0B;
+  }
+
+  /* ---- warnings, shown as context ------------------------------------- */
+  .warnings {
+    @apply flex flex-col gap-gutter-xs list-none;
+  }
+
+  .warning {
+    @apply flex flex-col gap-0.5 rounded-md bg-dark-surface-container
+           p-gutter-md;
+  }
+
+  .warning-text {
+    @apply font-body text-body-md text-dark-on-surface;
+  }
+
+  .warning-where {
+    @apply font-mono text-mono-sm text-dark-on-surface-variant;
+  }
+
+  .warning[data-severity="warning"] {
+    @apply border-l-2 border-dark-secondary;
+  }
+
+  /* ---- the leg builder ------------------------------------------------- */
+  .leg-row {
+    @apply bg-dark-surface-container-low border border-dark-outline-variant
+           rounded-lg p-gutter-md grid grid-cols-1 sm:grid-cols-2
+           lg:grid-cols-4 gap-gutter-md items-end;
+  }
+
+  .leg-label {
+    @apply font-label text-label-md text-dark-primary uppercase tracking-wider
+           sm:col-span-2 lg:col-span-4;
+  }
+
+  .leg-hint {
+    @apply sm:col-span-2 lg:col-span-4;
+  }
+
+  .field {
+    @apply flex flex-col gap-gutter-xs w-full;
+  }
+
+  .field label {
+    @apply font-label text-label-md text-dark-on-surface-variant;
+  }
+
+  .field input {
+    @apply w-full px-3 py-2.5 bg-dark-surface-container text-dark-on-surface
+           border border-dark-outline-variant rounded-md font-mono
+           text-mono-md tabular-nums transition-colors duration-state-change
+           ease-state-change;
+  }
+
+  .field input:focus {
+    @apply outline-none border-dark-primary ring-1 ring-dark-primary;
+  }
+
+  .field input:read-only {
+    @apply text-dark-on-surface-variant bg-dark-surface-container-lowest;
+  }
+
+  /* ---- the reconstructed itinerary ------------------------------------- */
+  .cx-itin {
+    @apply flex flex-col gap-gutter-xs list-none m-0 p-0;
+  }
+
+  .cx-leg {
+    @apply flex flex-wrap items-baseline gap-gutter-sm
+           bg-dark-surface-container rounded-md px-gutter-md py-gutter-sm;
+  }
+
+  .cx-scroll {
+    @apply mono-row-scroll;
+  }
+
+  .cx-journeys {
+    @apply flex flex-col gap-gutter-md list-none m-0 p-0;
+  }
+
+  /* ---- a text button that is a link in everything but element ---------- */
+  .linkish {
+    @apply inline-flex items-center gap-1 w-fit font-label text-label-md
+           text-dark-primary bg-transparent border-0 p-0 cursor-pointer
+           underline underline-offset-4 decoration-dark-primary/40
+           transition-colors duration-state-change ease-state-change
+           hover:text-dark-on-surface hover:decoration-dark-primary;
+  }
+
+  .card-actions {
+    @apply pt-gutter-sm border-t border-dark-outline-variant;
+  }
+
+  .detail,
+  .reason {
+    @apply font-body text-body-sm text-dark-on-surface-variant text-pretty;
+  }
+
+  .conditions {
+    @apply flex flex-col gap-gutter-sm;
+  }
+}
+
+/* ---- the hero wireframe -------------------------------------------------
+ * Generated by design/gen_hero_train.py, which projects a 3D body section
+ * through a perspective camera; the stroke colour lives here so the drawing
+ * follows the theme instead of carrying 150 hard-coded fills.
+ */
+.hero-train .tw-track,
+.hero-train .tw-body,
+.hero-train .tw-glass,
+.hero-train .tw-gear,
+.hero-train .tw-panto,
+.hero-train .tw-face {
+  fill: none;
+  stroke: #38BDF8;
+  stroke-width: 1;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Glass reads a shade brighter than the shell, which is what separates the
+   windscreen and the window band from the body lines around them. */
+.hero-train .tw-glass {
+  stroke: #7DD3FC;
+}
+
+.hero-train .tw-lamp {
+  fill: #E0F2FE;
+  stroke: none;
+}
+
+/* The headlamps are the only lit thing in the drawing, so they carry a halo
+   rather than a heavier stroke. */
+.hero-train .tw-lamp-halo {
+  fill: #38BDF8;
+  opacity: 0.25;
+  stroke: none;
+}

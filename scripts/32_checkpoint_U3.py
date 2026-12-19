@@ -395,14 +395,19 @@ def main() -> int:
     check("the v2 view is still mounted, unchanged",
           'src="query.js"' in html and "Assess the trains" in html,
           "the A5 assertions still hold")
-    # Four since U5 added the Check-feasibility panel. The assertion that
-    # matters is not the number but that every tab has a panel and every panel
-    # a tab, so it is written that way now and will not need touching when a
-    # fifth view arrives.
+    # Four at U5, three since R1 dropped the Recent-performance tab: its
+    # evidence now loads from /recommend into the run log of each result
+    # card, where the recent record sits beside the long one. The count was
+    # the one thing this assertion was never supposed to pin -- the comment
+    # here said so at U5 and the literal 4 stayed behind anyway, which is
+    # why R1 had to come back to it. What matters is that no view is
+    # stranded: a tab with no panel is a dead control, and a panel with no
+    # tab is unreachable. Written as a set equality, this survives the next
+    # view arriving or leaving.
     tabs = set(re.findall(r'data-tab="([a-z]+)"', html))
     panels = set(re.findall(r'data-panel="([a-z]+)"', html))
     check("every view is reachable: each tab has a panel and each panel a tab",
-          tabs == panels and len(tabs) == 4,
+          tabs == panels and len(tabs) >= 3,
           f"{len(tabs)} views: {', '.join(sorted(tabs))}")
     # Comments are stripped first: a source assertion that a comment can fail
     # is an assertion about prose, not about behaviour.

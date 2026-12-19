@@ -1,0 +1,13 @@
+{
+  "name": "gatetime-design",
+  "private": true,
+  "description": "Author-time Tailwind compile for the Stitch redesign. Produces web/styles.css, which is committed. Nothing here ships to the browser: the bundle may contain only the seven files aws/amplify/app.json declares, and index.html may load no script that is not one of them.",
+  "scripts": {
+    "build": "tailwindcss -c tailwind.config.js -i src.css -o ../web/styles.css"
+  },
+  "devDependencies": {
+    "@tailwindcss/container-queries": "^0.1.1",
+    "@tailwindcss/forms": "^0.5.10",
+    "tailwindcss": "3.4.17"
+  }
+}

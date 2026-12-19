@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GateTime — Train Report (12381 Poorva Express)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .dark-ambient-bg {
+      background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.06) 0%, rgba(5, 8, 13, 0) 45%),
+                  linear-gradient(135deg, #020305 0%, #05080D 55%, #0A131F 100%);
+    }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-screen flex flex-col dark-ambient-bg">
+
+    <!-- Top Navigation Bar (Matched verbatim to Homepage shell) -->
+    <header class="w-full border-b border-dark-outline-variant bg-dark-surface-container-lowest/80">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-md flex items-center justify-between gap-gutter-md">
+        <a href="../gatetime-home/GateTimeHome.html" class="flex items-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-sm">
+          <span class="material-symbols-outlined text-headline-md text-dark-primary" aria-hidden="true">train</span>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tracking-tight">GateTime</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums px-1.5 py-0.5 rounded bg-dark-surface-container-high border border-dark-outline-variant">IST</span>
+        </a>
+
+        <nav aria-label="Primary" class="hidden md:flex items-center gap-gutter-lg">
+          <a href="../gatetime-home/GateTimeHome.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Corridors</span>
+          </a>
+          <a href="../gatetime-results/GateTimeResults.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Deadline risk</span>
+          </a>
+          <a href="../gatetime-train-report/GateTimeTrainReport.html" aria-current="page" class="font-label text-label-md text-dark-primary transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Train report</span>
+          </a>
+          <a href="../gatetime-feasibility/GateTimeFeasibility.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Check feasibility</span>
+          </a>
+          <a href="#methodology" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Methodology</span>
+          </a>
+          <span class="h-4 w-px bg-dark-outline-variant" aria-hidden="true"></span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">HWH → SSB</span>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content: Train Report -->
+    <main id="train-report-main" class="flex-1 w-full">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
+
+        <!-- Intro & 3-Parameter Lookup Form (Train No., Source, Destination only; no 'also forecast for') -->
+        <section class="flex flex-col gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="inline-flex items-center gap-gutter-sm">
+              <span class="inline-block w-2 h-2 rounded-full bg-dark-primary" aria-hidden="true"></span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary uppercase tracking-wider">TRAIN REPORT</span>
+            </div>
+            <h1 data-design-text-token="headline-lg" class="font-display text-headline-lg text-dark-on-surface">Train report</h1>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant max-w-2xl text-pretty">
+              Where a train lost time, and where it made some back. Conditions at each station are shown beside the delays as context — they are not offered as the cause.
+            </p>
+          </div>
+
+          <form
+            id="train-report-form"
+            onsubmit="return false;"
+            class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-md grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-gutter-md items-end"
+          >
+            <!-- Train No. -->
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="lg:col-span-3 flex flex-col gap-gutter-xs w-full">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Train No.</span>
+              <input
+                id="train-no-input"
+                type="text"
+                value="12381"
+                placeholder="e.g. 12381"
+                class="w-full px-3 py-2.5 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change"
+              >
+            </label>
+
+            <!-- Source -->
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="lg:col-span-3 flex flex-col gap-gutter-xs w-full">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Source</span>
+              <select
+                id="source-select"
+                class="w-full px-3 py-2.5 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-body text-body-md focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change"
+              >
+                <option value="HWH" selected>Howrah Jn (HWH)</option>
+                <option value="LKO">Lucknow Charbagh (LKO)</option>
+                <option value="LJN">Lucknow Junction (LJN)</option>
+              </select>
+            </label>
+
+            <!-- Destination -->
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="lg:col-span-3 flex flex-col gap-gutter-xs w-full">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Destination</span>
+              <select
+                id="dest-select"
+                class="w-full px-3 py-2.5 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-body text-body-md focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change"
+              >
+                <option value="SSB" selected>Shakurbasti (SSB)</option>
+                <option value="NDLS">New Delhi (NDLS)</option>
+                <option value="DLI">Delhi Junction (DLI)</option>
+                <option value="NZM">Hazrat Nizamuddin (NZM)</option>
+              </select>
+            </label>
+
+            <!-- Primary CTA -->
+            <div class="lg:col-span-3">
+              <button
+                id="show-journeys-btn"
+                data-component-id="button-primary"
+                data-component-type="button"
+                data-component-variant="primary"
+                type="submit"
+                class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 bg-dark-primary text-dark-on-primary rounded-md font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary"
+              >
+                <span data-design-text-token="label-lg">Show its journeys</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Train Identity & Journey Selector -->
+        <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-dark-outline-variant">
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-primary tabular-nums">12381 · POORVA EXPRESS</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">— 5 recent journeys.</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Select recorded journey">
+            <button type="button" data-journey="0" class="journey-tab px-2.5 py-1 rounded border border-dark-primary bg-dark-primary/15 text-dark-primary font-mono text-mono-sm tabular-nums">17 Dec</button>
+            <button type="button" data-journey="1" class="journey-tab px-2.5 py-1 rounded border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm tabular-nums">14 Dec</button>
+            <button type="button" data-journey="2" class="journey-tab px-2.5 py-1 rounded border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm tabular-nums">11 Dec</button>
+            <button type="button" data-journey="3" class="journey-tab px-2.5 py-1 rounded border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm tabular-nums">08 Dec</button>
+            <button type="button" data-journey="4" class="journey-tab px-2.5 py-1 rounded border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm tabular-nums">05 Dec</button>
+          </div>
+        </section>
+
+        <!-- Journey Detail Card (Matches GateTime reference layout) -->
+        <section class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-lg">
+
+          <!-- Journey Header -->
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <h2 id="journey-date-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums">Started 2026-12-17</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-success uppercase tracking-wider px-2 py-0.5 rounded bg-success/15 border border-success/30">COMPLETED</span>
+          </div>
+
+          <!-- 4-Stat Delay Accounting Row -->
+          <div class="flex flex-col gap-gutter-xs pb-gutter-md border-b border-dark-outline-variant">
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+              <div class="flex flex-col gap-0.5">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">DELAY ACCUMULATED</span>
+                <span id="stat-accumulated" data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-error tabular-nums">3h 49m late</span>
+              </div>
+              <div class="flex flex-col gap-0.5">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">TIME RECOVERED</span>
+                <span id="stat-recovered" data-design-text-token="headline-md" class="font-headline text-headline-md text-success tabular-nums">2h 31m made up</span>
+              </div>
+              <div class="flex flex-col gap-0.5">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">NET CHANGE</span>
+                <span id="stat-net" data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums">1h 18m late</span>
+              </div>
+              <div class="flex flex-col gap-0.5">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant uppercase">ARRIVED</span>
+                <span id="stat-arrived" data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-secondary tabular-nums">1h 19m late</span>
+              </div>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant pt-1">
+              accumulated - recovered reproduces the end-to-end change
+            </p>
+          </div>
+
+          <!-- Station-by-Station Delay Line Chart -->
+          <div class="bg-dark-surface-container border border-dark-outline-variant rounded-md p-gutter-md">
+            <svg
+              viewBox="0 0 1120 290"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              role="img"
+              aria-label="Delay in minutes across stations from HWH to SSB"
+              class="w-full h-auto"
+            >
+              <!-- Zero / On-time baseline (y = 205) -->
+              <line x1="36" y1="205" x2="1084" y2="205" stroke="#26384F" stroke-width="1.5"/>
+              <text x="36" y="223" fill="#94A3B8" font-family="Space Mono, monospace" font-size="11">on time</text>
+
+              <!-- Delay polyline (scale: 1 min = 2px upward from y=205) -->
+              <polyline
+                fill="none"
+                stroke="#38BDF8"
+                stroke-width="2.5"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                points="48,203 95,157 142,171 189,163 236,197 283,181 330,161 377,205 424,165 471,143 518,135 565,129 612,117 659,169 706,175 753,191 800,235 847,195 894,133 941,85 988,47 1035,121 1082,47"
+              />
+
+              <!-- Data nodes & minute labels -->
+              <!-- HWH: 1 -->
+              <circle cx="48" cy="203" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="48" y="190" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">1</text>
+
+              <!-- BWN: 24 -->
+              <circle cx="95" cy="157" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="95" y="144" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">24</text>
+
+              <!-- DGR: 17 -->
+              <circle cx="142" cy="171" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="142" y="158" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">17</text>
+
+              <!-- ASN: 21 -->
+              <circle cx="189" cy="163" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="189" y="150" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">21</text>
+
+              <!-- DHN: 4 -->
+              <circle cx="236" cy="197" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="236" y="184" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">4</text>
+
+              <!-- PNME: 12 -->
+              <circle cx="283" cy="181" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="283" y="168" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">12</text>
+
+              <!-- KQR: 22 -->
+              <circle cx="330" cy="161" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="330" y="148" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">22</text>
+
+              <!-- GAYA: 0 -->
+              <circle cx="377" cy="205" r="4.5" fill="#34D399" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="377" y="192" text-anchor="middle" fill="#34D399" font-family="Space Mono, monospace" font-size="12">0</text>
+
+              <!-- RFJ: 20 -->
+              <circle cx="424" cy="165" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="424" y="152" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">20</text>
+
+              <!-- AUBR: 31 -->
+              <circle cx="471" cy="143" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="471" y="130" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">31</text>
+
+              <!-- DOS: 35 -->
+              <circle cx="518" cy="135" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="518" y="122" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">35</text>
+
+              <!-- SSM: 38 -->
+              <circle cx="565" cy="129" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="565" y="116" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">38</text>
+
+              <!-- BBU: 44 -->
+              <circle cx="612" cy="117" r="4.5" fill="#F59E0B" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="612" y="104" text-anchor="middle" fill="#F59E0B" font-family="Space Mono, monospace" font-size="12">44</text>
+
+              <!-- DDU: 18 -->
+              <circle cx="659" cy="169" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="659" y="156" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">18</text>
+
+              <!-- BSB: 15 -->
+              <circle cx="706" cy="175" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="706" y="162" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">15</text>
+
+              <!-- BSB->PRYJ: 7 -->
+              <circle cx="753" cy="191" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="753" y="178" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">7</text>
+
+              <!-- PRYJ: -15 -->
+              <circle cx="800" cy="235" r="4.5" fill="#34D399" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="800" y="222" text-anchor="middle" fill="#34D399" font-family="Space Mono, monospace" font-size="12">-15</text>
+
+              <!-- CNB: 5 -->
+              <circle cx="847" cy="195" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="847" y="182" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">5</text>
+
+              <!-- ETW: 36 -->
+              <circle cx="894" cy="133" r="4.5" fill="#38BDF8" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="894" y="120" text-anchor="middle" fill="#F1F5F9" font-family="Space Mono, monospace" font-size="12">36</text>
+
+              <!-- TDL: 60 -->
+              <circle cx="941" cy="85" r="4.5" fill="#F59E0B" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="941" y="72" text-anchor="middle" fill="#F59E0B" font-family="Space Mono, monospace" font-size="12">60</text>
+
+              <!-- ALJN: 79 -->
+              <circle cx="988" cy="47" r="4.5" fill="#F87171" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="988" y="34" text-anchor="middle" fill="#F87171" font-family="Space Mono, monospace" font-size="12">79</text>
+
+              <!-- NDLS: 42 -->
+              <circle cx="1035" cy="121" r="4.5" fill="#F59E0B" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="1035" y="108" text-anchor="middle" fill="#F59E0B" font-family="Space Mono, monospace" font-size="12">42</text>
+
+              <!-- SSB: 79 -->
+              <circle cx="1082" cy="47" r="4.5" fill="#F87171" stroke="#0B111A" stroke-width="1.5"/>
+              <text x="1082" y="34" text-anchor="middle" fill="#F87171" font-family="Space Mono, monospace" font-size="12">79</text>
+
+              <!-- X-axis station labels -->
+              <text x="48" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">HWH</text>
+              <text x="142" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">DGR</text>
+              <text x="236" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">DHN</text>
+              <text x="330" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">KQR</text>
+              <text x="424" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">RFJ</text>
+              <text x="518" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">DOS</text>
+              <text x="612" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">BBU</text>
+              <text x="706" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">BSB</text>
+              <text x="800" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">PRYJ</text>
+              <text x="894" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">ETW</text>
+              <text x="988" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">ALJN</text>
+              <text x="1082" y="272" text-anchor="middle" fill="#94A3B8" font-family="Space Mono, monospace" font-size="12">SSB</text>
+            </svg>
+          </div>
+
+          <!-- Station-by-Station Ledger Table (#, STATION, ARRIVED, DEPARTED, CONDITIONS) -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-dark-outline-variant text-dark-on-surface-variant">
+                  <th class="pb-3 pr-4 font-mono text-mono-sm font-normal uppercase">#</th>
+                  <th class="pb-3 pr-4 font-mono text-mono-sm font-normal uppercase">Station</th>
+                  <th class="pb-3 pr-4 font-mono text-mono-sm font-normal uppercase">Arrived</th>
+                  <th class="pb-3 pr-4 font-mono text-mono-sm font-normal uppercase">Departed</th>
+                  <th class="pb-3 font-mono text-mono-sm font-normal uppercase">Conditions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-dark-outline-variant/60 font-body text-body-md">
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">1</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface">HWH · HOWRAH JN</td>
+                  <td class="py-3 pr-4 text-dark-on-surface-variant">not reported</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">1m late</td>
+                  <td class="py-3">
+                    <div class="inline-flex items-center gap-2">
+                      <span class="material-symbols-outlined text-title-md text-dark-primary shrink-0" aria-hidden="true">wb_sunny</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface tabular-nums">clear, 5.8 km</span>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">2</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface">BWN · BARDDHAMAN JN</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">24m late</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">26m late</td>
+                  <td class="py-3">
+                    <div class="inline-flex items-center gap-2">
+                      <span class="material-symbols-outlined text-title-md text-dark-primary shrink-0" aria-hidden="true">wb_sunny</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface tabular-nums">clear, 6.8 km</span>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">3</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface">DGR · DURGAPUR</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">17m late</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">17m late</td>
+                  <td class="py-3">
+                    <div class="inline-flex items-center gap-2">
+                      <span class="material-symbols-outlined text-title-md text-dark-primary shrink-0" aria-hidden="true">wb_sunny</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface tabular-nums">clear, 6.8 km</span>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">4</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface">ASN · ASANSOL JN</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">21m late</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">19m late</td>
+                  <td class="py-3">
+                    <div class="inline-flex items-center gap-2">
+                      <span class="material-symbols-outlined text-title-md text-dark-primary shrink-0" aria-hidden="true">wb_sunny</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface tabular-nums">clear, 6.8 km</span>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">5</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface">DHN · DHANBAD JN</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">4m late</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface tabular-nums">4m late</td>
+                  <td class="py-3">
+                    <div class="inline-flex items-center gap-2">
+                      <span class="material-symbols-outlined text-title-md text-dark-primary shrink-0" aria-hidden="true">wb_sunny</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface tabular-nums">clear, 8.5 km</span>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">17</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface">PRYJ · PRAYAGRAJ JN</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-success tabular-nums">15m early</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-success tabular-nums">12m early</td>
+                  <td class="py-3">
+                    <div class="inline-flex items-center gap-2">
+                      <span class="material-symbols-outlined text-title-md text-dark-primary shrink-0" aria-hidden="true">wb_sunny</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface tabular-nums">clear, 7.2 km</span>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">21</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface">ALJN · ALIGARH JN</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-error tabular-nums">79m late</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-error tabular-nums">81m late</td>
+                  <td class="py-3">
+                    <div class="inline-flex items-center gap-2">
+                      <span class="material-symbols-outlined text-title-md text-dark-secondary shrink-0" aria-hidden="true">mist</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-secondary tabular-nums">mist, 2.4 km</span>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">23</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface">SSB · SHAKURBASTI</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-error tabular-nums">79m late</td>
+                  <td class="py-3 pr-4 font-mono text-mono-sm text-dark-on-surface-variant">—</td>
+                  <td class="py-3">
+                    <div class="inline-flex items-center gap-2">
+                      <span class="material-symbols-outlined text-title-md text-dark-error shrink-0" aria-hidden="true">mist</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-dark-error tabular-nums">mist, 1.9 km</span>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+        </section>
+
+      </div>
+    </main>
+
+    <!-- Footer Methodology Note (Matched verbatim to Homepage shell) -->
+    <footer id="methodology" class="border-t border-dark-outline-variant bg-dark-surface-container-lowest/70">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant max-w-2xl text-pretty">
+          Risk comes from recorded arrivals on this corridor, not from a forecast of this particular train. A verdict is a frequency, not a promise.
+        </p>
+        <div class="flex items-center gap-gutter-md">
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">LKO · NDLS</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums">GATETIME</span>
+        </div>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    // Interactive journey selector tabs
+    (function () {
+      const journeys = [
+        { date: "Started 2026-12-17", acc: "3h 49m late", rec: "2h 31m made up", net: "1h 18m late", arr: "1h 19m late" },
+        { date: "Started 2026-12-14", acc: "1h 42m late", rec: "1h 15m made up", net: "27m late", arr: "28m late" },
+        { date: "Started 2026-12-11", acc: "4h 12m late", rec: "1h 58m made up", net: "2h 14m late", arr: "2h 15m late" },
+        { date: "Started 2026-12-08", acc: "54m late", rec: "48m made up", net: "6m late", arr: "7m late" },
+        { date: "Started 2026-12-05", acc: "2h 08m late", rec: "1h 52m made up", net: "16m late", arr: "17m late" }
+      ];
+      const tabs = document.querySelectorAll(".journey-tab");
+      tabs.forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          const idx = parseInt(tab.getAttribute("data-journey"), 10);
+          const item = journeys[idx];
+          if (!item) return;
+
+          tabs.forEach(function (t) {
+            const active = t === tab;
+            t.className = active
+              ? "journey-tab px-2.5 py-1 rounded border border-dark-primary bg-dark-primary/15 text-dark-primary font-mono text-mono-sm tabular-nums"
+              : "journey-tab px-2.5 py-1 rounded border border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm tabular-nums";
+          });
+
+          document.getElementById("journey-date-heading").textContent = item.date;
+          document.getElementById("stat-accumulated").textContent = item.acc;
+          document.getElementById("stat-recovered").textContent = item.rec;
+          document.getElementById("stat-net").textContent = item.net;
+          document.getElementById("stat-arrived").textContent = item.arr;
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

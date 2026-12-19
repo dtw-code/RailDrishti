@@ -1,689 +1,2603 @@
-/* GateTime — a reservation chart, not a dashboard.
-   Green-grey stock, chart ink, and risk shown as railway signal aspects. */
+/* Source for web/styles.css. Compiled at author time:  npm run build
+ *
+ * Everything between the Tailwind directives is lifted from the \3c style> blocks
+ * the four Stitch screens carry inline. Moving them here rather than into the
+ * page keeps index.html smaller, which matters: the whole bundle is asserted
+ * under 200 000 bytes (24_checkpoint_A5.py).
+ */
 
-:root {
-  --paper:   #e8eae2;
-  --paper-2: #f2f3ed;
-  --ink:     #241c19;
-  --ink-soft:#5c5751;
-  --rule:    #b7bcb0;
-  --stamp:   #8c2f21;
-
-  --go:      #1f6b3a;
-  --caution: #b8840f;
-  --stop:    #a4231b;
-  --unlit:   #7e847a;
-
-  --col: 64rem;
-  --step: 0.5rem;
+*, ::before, ::after {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
 }
 
-* { box-sizing: border-box; }
+::backdrop {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
 
-html { -webkit-text-size-adjust: 100%; }
+/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com
+ */
+
+/*
+1. Prevent padding and border from affecting element width. (https://github.com/mozdevs/cssremedy/issues/4)
+2. Allow adding a border to an element by just adding a border-width. (https://github.com/tailwindcss/tailwindcss/pull/116)
+*/
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  /* 1 */
+  border-width: 0;
+  /* 2 */
+  border-style: solid;
+  /* 2 */
+  border-color: #e5e7eb;
+  /* 2 */
+}
+
+::before,
+::after {
+  --tw-content: '';
+}
+
+/*
+1. Use a consistent sensible line-height in all browsers.
+2. Prevent adjustments of font size after orientation changes in iOS.
+3. Use a more readable tab size.
+4. Use the user's configured `sans` font-family by default.
+5. Use the user's configured `sans` font-feature-settings by default.
+6. Use the user's configured `sans` font-variation-settings by default.
+7. Disable tap highlights on iOS
+*/
+
+html,
+:host {
+  line-height: 1.5;
+  /* 1 */
+  -webkit-text-size-adjust: 100%;
+  /* 2 */
+  -moz-tab-size: 4;
+  /* 3 */
+  -o-tab-size: 4;
+     tab-size: 4;
+  /* 3 */
+  font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  /* 4 */
+  font-feature-settings: normal;
+  /* 5 */
+  font-variation-settings: normal;
+  /* 6 */
+  -webkit-tap-highlight-color: transparent;
+  /* 7 */
+}
+
+/*
+1. Remove the margin in all browsers.
+2. Inherit line-height from `html` so users can set them as a class directly on the `html` element.
+*/
 
 body {
   margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  font-size: 1rem;
-  line-height: 1.55;
-  font-variant-numeric: tabular-nums;
+  /* 1 */
+  line-height: inherit;
+  /* 2 */
 }
 
-.sheet {
-  max-width: var(--col);
-  margin: 0 auto;
-  padding: clamp(1.25rem, 4vw, 3rem) clamp(1rem, 4vw, 2.5rem) 4rem;
+/*
+1. Add the correct height in Firefox.
+2. Correct the inheritance of border color in Firefox. (https://bugzilla.mozilla.org/show_bug.cgi?id=190655)
+3. Ensure horizontal rules are visible by default.
+*/
+
+hr {
+  height: 0;
+  /* 1 */
+  color: inherit;
+  /* 2 */
+  border-top-width: 1px;
+  /* 3 */
 }
 
-/* ---- masthead -------------------------------------------------------- */
+/*
+Add the correct text decoration in Chrome, Edge, and Safari.
+*/
 
-.masthead { border-bottom: 2px solid var(--ink); padding-bottom: 0.75rem; }
-
-h1 {
-  font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
-  font-weight: 600;
-  font-size: clamp(2.5rem, 11vw, 4.5rem);
-  line-height: 0.92;
-  letter-spacing: -0.02em;
-  margin: 0;
+abbr:where([title]) {
+  -webkit-text-decoration: underline dotted;
+          text-decoration: underline dotted;
 }
 
-.standfirst {
-  max-width: 44ch;
-  margin: 0.75rem 0 0;
-  color: var(--ink-soft);
+/*
+Remove the default font size and weight for headings.
+*/
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: inherit;
 }
 
-/* ---- the chart header, which is also the form ------------------------ */
+/*
+Reset links to optimize for opt-in styling instead of opt-out.
+*/
 
-.chart-head {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  gap: 1rem 1.25rem;
-  align-items: end;
-  padding: 1.25rem 0 1.5rem;
-  border-bottom: 1px solid var(--rule);
+a {
+  color: inherit;
+  text-decoration: inherit;
 }
 
-.field { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+/*
+Add the correct font weight in Edge and Safari.
+*/
 
-label {
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-weight: 600;
-  font-size: 0.95rem;
-  color: var(--ink-soft);
+b,
+strong {
+  font-weight: bolder;
 }
 
-select, input {
-  font: inherit;
-  color: var(--ink);
-  background: var(--paper-2);
-  border: 1px solid var(--rule);
-  border-bottom: 2px solid var(--ink);
-  border-radius: 2px;
-  padding: 0.5rem 0.55rem;
-  min-width: 0;
-  width: 100%;
+/*
+1. Use the user's configured `mono` font-family by default.
+2. Use the user's configured `mono` font-feature-settings by default.
+3. Use the user's configured `mono` font-variation-settings by default.
+4. Correct the odd `em` font sizing in all browsers.
+*/
+
+code,
+kbd,
+samp,
+pre {
+  font-family: "Space Mono", monospace;
+  /* 1 */
+  font-feature-settings: normal;
+  /* 2 */
+  font-variation-settings: normal;
+  /* 3 */
+  font-size: 1em;
+  /* 4 */
 }
 
-button {
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-weight: 600;
-  font-size: 1.05rem;
-  color: var(--paper-2);
-  background: var(--stamp);
-  border: 0;
-  border-radius: 2px;
-  padding: 0.7rem 1.1rem;
-  cursor: pointer;
-  align-self: end;
+/*
+Add the correct font size in all browsers.
+*/
+
+small {
+  font-size: 80%;
 }
 
-button:hover { background: #76271b; }
-button[disabled] { background: var(--unlit); cursor: progress; }
+/*
+Prevent `sub` and `sup` elements from affecting the line height in all browsers.
+*/
 
-:focus-visible {
-  outline: 3px solid var(--stamp);
-  outline-offset: 2px;
-}
-
-/* ---- status ---------------------------------------------------------- */
-
-.status { margin: 1.25rem 0 0; color: var(--ink-soft); }
-.status:empty { margin: 0; }
-.status[data-kind="error"] {
-  color: var(--ink);
-  border-left: 4px solid var(--stop);
-  padding: 0.5rem 0 0.5rem 0.75rem;
-  background: var(--paper-2);
-}
-
-/* ---- results --------------------------------------------------------- */
-
-.results { margin-top: 2rem; }
-
-.results-head {
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-weight: 600;
-  font-size: 1.15rem;
-  margin: 0 0 0.75rem;
-}
-
-.trains { list-style: none; margin: 0; padding: 0; }
-
-.train {
-  display: grid;
-  grid-template-columns: 1.5rem 1fr auto;
-  gap: 0.25rem 0.9rem;
-  padding: 0.9rem 0;
-  border-top: 1px solid var(--rule);
-}
-
-.train:last-child { border-bottom: 1px solid var(--rule); }
-
-.lamp {
-  grid-row: 1 / span 2;
-  width: 1.1rem;
-  height: 1.1rem;
-  margin-top: 0.4rem;
-  border-radius: 50%;
-  background: var(--aspect, var(--unlit));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aspect, var(--unlit)) 22%, transparent);
-}
-
-.train[data-aspect="go"]      { --aspect: var(--go); }
-.train[data-aspect="caution"] { --aspect: var(--caution); }
-.train[data-aspect="stop"]    { --aspect: var(--stop); }
-.train[data-aspect="unlit"]   { --aspect: var(--unlit); }
-
-.name {
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-weight: 600;
-  font-size: 1.2rem;
-  margin: 0;
-}
-
-.number { color: var(--ink-soft); font-weight: 500; }
-
-.call {
-  grid-column: 3;
-  grid-row: 1;
-  text-align: right;
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-weight: 600;
-  font-size: 1.1rem;
-  color: var(--aspect, var(--unlit));
-  white-space: nowrap;
-}
-
-.risk { display: block; font-size: 0.9rem; color: var(--ink-soft); font-weight: 500; }
-
-.detail { grid-column: 2 / -1; margin: 0.15rem 0 0; }
-.reason { margin: 0; }
-.facts { margin: 0.15rem 0 0; color: var(--ink-soft); font-size: 0.92rem; }
-
-/* the slack ruler: how far this train's arrival sits from the deadline */
-.ruler {
-  grid-column: 2 / -1;
+sub,
+sup {
+  font-size: 75%;
+  line-height: 0;
   position: relative;
-  height: 0.6rem;
-  margin: 0.6rem 0 0.2rem;
-  background: repeating-linear-gradient(
-    90deg, var(--rule) 0 1px, transparent 1px 0.5rem);
+  vertical-align: baseline;
 }
 
-.ruler .span {
-  position: absolute;
-  top: 0;
-  height: 100%;
-  background: var(--aspect, var(--unlit));
-  transition: width 420ms ease-out;
+sub {
+  bottom: -0.25em;
 }
 
-.ruler .span[data-clamped] {
-  -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
-  mask-image: linear-gradient(90deg, #000 85%, transparent);
+sup {
+  top: -0.5em;
 }
 
-.ruler .span[data-side="early"][data-clamped] {
-  -webkit-mask-image: linear-gradient(270deg, #000 85%, transparent);
-  mask-image: linear-gradient(270deg, #000 85%, transparent);
+/*
+1. Remove text indentation from table contents in Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=999088, https://bugs.webkit.org/show_bug.cgi?id=201297)
+2. Correct table border color inheritance in all Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=935729, https://bugs.webkit.org/show_bug.cgi?id=195016)
+3. Remove gaps between table borders by default.
+*/
+
+table {
+  text-indent: 0;
+  /* 1 */
+  border-color: inherit;
+  /* 2 */
+  border-collapse: collapse;
+  /* 3 */
 }
 
-.ruler .stamp {
-  position: absolute;
-  left: 50%;
-  top: -0.35rem;
-  bottom: -0.35rem;
-  width: 2px;
-  background: var(--stamp);
+/*
+1. Change the font styles in all browsers.
+2. Remove the margin in Firefox and Safari.
+3. Remove default padding in all browsers.
+*/
+
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit;
+  /* 1 */
+  font-feature-settings: inherit;
+  /* 1 */
+  font-variation-settings: inherit;
+  /* 1 */
+  font-size: 100%;
+  /* 1 */
+  font-weight: inherit;
+  /* 1 */
+  line-height: inherit;
+  /* 1 */
+  letter-spacing: inherit;
+  /* 1 */
+  color: inherit;
+  /* 1 */
+  margin: 0;
+  /* 2 */
+  padding: 0;
+  /* 3 */
 }
 
-.ruler-key { grid-column: 2 / -1; font-size: 0.82rem; color: var(--ink-soft); }
+/*
+Remove the inheritance of text transform in Edge and Firefox.
+*/
 
-@media (prefers-reduced-motion: reduce) {
-  .ruler .span { transition: none; }
+button,
+select {
+  text-transform: none;
 }
 
-/* ---- conditions ------------------------------------------------------ */
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Remove default button styles.
+*/
 
-.conditions { margin-top: 2.5rem; }
+button,
+input:where([type='button']),
+input:where([type='reset']),
+input:where([type='submit']) {
+  -webkit-appearance: button;
+  /* 1 */
+  background-color: transparent;
+  /* 2 */
+  background-image: none;
+  /* 2 */
+}
 
-.conditions h2 {
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-size: 1.15rem;
+/*
+Use the modern Firefox focus style for all focusable elements.
+*/
+
+:-moz-focusring {
+  outline: auto;
+}
+
+/*
+Remove the additional `:invalid` styles in Firefox. (https://github.com/mozilla/gecko-dev/blob/2f9eacd9d3d995c937b4251a5557d95d494c9be1/layout/style/res/forms.css#L728-L737)
+*/
+
+:-moz-ui-invalid {
+  box-shadow: none;
+}
+
+/*
+Add the correct vertical alignment in Chrome and Firefox.
+*/
+
+progress {
+  vertical-align: baseline;
+}
+
+/*
+Correct the cursor style of increment and decrement buttons in Safari.
+*/
+
+::-webkit-inner-spin-button,
+::-webkit-outer-spin-button {
+  height: auto;
+}
+
+/*
+1. Correct the odd appearance in Chrome and Safari.
+2. Correct the outline style in Safari.
+*/
+
+[type='search'] {
+  -webkit-appearance: textfield;
+  /* 1 */
+  outline-offset: -2px;
+  /* 2 */
+}
+
+/*
+Remove the inner padding in Chrome and Safari on macOS.
+*/
+
+::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Change font properties to `inherit` in Safari.
+*/
+
+::-webkit-file-upload-button {
+  -webkit-appearance: button;
+  /* 1 */
+  font: inherit;
+  /* 2 */
+}
+
+/*
+Add the correct display in Chrome and Safari.
+*/
+
+summary {
+  display: list-item;
+}
+
+/*
+Removes the default spacing and border for appropriate elements.
+*/
+
+blockquote,
+dl,
+dd,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+hr,
+figure,
+p,
+pre {
   margin: 0;
 }
 
-.conditions-note { margin: 0.2rem 0 0.9rem; color: var(--ink-soft); font-size: 0.92rem; }
-
-.warnings { list-style: none; margin: 0; padding: 0; }
-
-.warning {
-  border-left: 4px solid var(--rule);
-  padding: 0.4rem 0 0.4rem 0.75rem;
-  margin-bottom: 0.7rem;
-  max-width: 68ch;
+fieldset {
+  margin: 0;
+  padding: 0;
 }
 
-.warning[data-severity="severe"]  { border-left-color: var(--stop); }
-.warning[data-severity="caution"] { border-left-color: var(--caution); }
-.warning[data-severity="info"]    { border-left-color: var(--go); }
-
-.warning p { margin: 0; }
-.warning .src { color: var(--ink-soft); font-size: 0.85rem; }
-
-/* ---- colophon -------------------------------------------------------- */
-
-.colophon {
-  margin-top: 3rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--rule);
-  color: var(--ink-soft);
-  font-size: 0.88rem;
-  max-width: 68ch;
+legend {
+  padding: 0;
 }
 
-.colophon p { margin: 0 0 0.4rem; }
-
-/* ---- 375px ----------------------------------------------------------- */
-
-@media (max-width: 30rem) {
-  .chart-head { grid-template-columns: 1fr 1fr; }
-  .chart-head button { grid-column: 1 / -1; }
-  .train { grid-template-columns: 1.1rem 1fr; }
-  .call { grid-column: 2; grid-row: auto; text-align: left; }
-  .detail, .ruler, .ruler-key { grid-column: 2; }
+ol,
+ul,
+menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
-/* ==========================================================================
-   U3 — the two new views. Same reservation-chart stock: ruled rows, stamped
-   headings, numbers in a condensed face. Nothing here invents a colour for a
-   risk level; the two evidence boxes are deliberately plain, because showing
-   recent and historical side by side only works if neither looks louder.
-   ========================================================================== */
+/*
+Reset default styling for dialogs.
+*/
 
-.coverage {
-  margin: 0.4rem 0 0;
-  font-size: 0.78rem;
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
+dialog {
+  padding: 0;
 }
 
-.tabs {
-  display: flex;
-  gap: 0;
-  border-bottom: 2px solid var(--ink);
-  margin: 1.2rem 0 0;
+/*
+Prevent resizing textareas horizontally by default.
+*/
+
+textarea {
+  resize: vertical;
 }
 
-.tabs button {
-  appearance: none;
-  background: transparent;
-  border: 1px solid transparent;
-  border-bottom: none;
-  padding: 0.5rem 0.9rem;
-  font: inherit;
-  font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--ink-soft);
+/*
+1. Reset the default placeholder opacity in Firefox. (https://github.com/tailwindlabs/tailwindcss/issues/3300)
+2. Set the default placeholder color to the user's configured gray 400 color.
+*/
+
+input::-moz-placeholder, textarea::-moz-placeholder {
+  opacity: 1;
+  /* 1 */
+  color: #9ca3af;
+  /* 2 */
+}
+
+input::placeholder,
+textarea::placeholder {
+  opacity: 1;
+  /* 1 */
+  color: #9ca3af;
+  /* 2 */
+}
+
+/*
+Set the default cursor for buttons.
+*/
+
+button,
+[role="button"] {
   cursor: pointer;
 }
 
-.tabs button[aria-selected="true"] {
-  background: var(--paper-2);
-  border-color: var(--ink);
-  color: var(--ink);
-  margin-bottom: -2px;
-  padding-bottom: calc(0.5rem + 2px);
+/*
+Make sure disabled buttons don't get the pointer cursor.
+*/
+
+:disabled {
+  cursor: default;
 }
 
-.tabs button:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+/*
+1. Make replaced elements `display: block` by default. (https://github.com/mozdevs/cssremedy/issues/14)
+2. Add `vertical-align: middle` to align replaced elements more sensibly by default. (https://github.com/jensimmons/cssremedy/issues/14#issuecomment-634934210)
+   This can trigger a poorly considered lint error in some tools but is included by design.
+*/
 
-.panel-lead {
-  margin: 1rem 0 0;
-  max-width: 44rem;
-  color: var(--ink-soft);
+img,
+svg,
+video,
+canvas,
+audio,
+iframe,
+embed,
+object {
+  display: block;
+  /* 1 */
+  vertical-align: middle;
+  /* 2 */
 }
 
-/* --- the pick ----------------------------------------------------------- */
+/*
+Constrain images and videos to the parent width and preserve their intrinsic aspect ratio. (https://github.com/mozdevs/cssremedy/issues/14)
+*/
 
-.pick {
-  border: 1px solid var(--ink);
-  border-left: 5px solid var(--go);
-  background: var(--paper-2);
-  padding: 0.9rem 1rem;
-  margin: 1.2rem 0;
+img,
+video {
+  max-width: 100%;
+  height: auto;
 }
 
-.pick-label {
-  margin: 0;
-  font-size: 0.72rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
+/* Make elements with the HTML hidden attribute stay hidden by default */
+
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none;
 }
 
-.pick-train {
-  margin: 0.2rem 0 0.4rem;
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-size: 1.35rem;
-  font-weight: 600;
+[type='text'],input:where(:not([type])),[type='email'],[type='url'],[type='password'],[type='number'],[type='date'],[type='datetime-local'],[type='month'],[type='search'],[type='tel'],[type='time'],[type='week'],[multiple],textarea,select {
+  -webkit-appearance: none;
+     -moz-appearance: none;
+          appearance: none;
+  background-color: #fff;
+  border-color: #6b7280;
+  border-width: 1px;
+  border-radius: 0px;
+  padding-top: 0.5rem;
+  padding-right: 0.75rem;
+  padding-bottom: 0.5rem;
+  padding-left: 0.75rem;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  --tw-shadow: 0 0 #0000;
 }
 
-.pick-reason { margin: 0; }
-.pick-alt, .pick-rule {
-  margin: 0.5rem 0 0;
-  font-size: 0.8rem;
-  color: var(--ink-soft);
+[type='text']:focus, input:where(:not([type])):focus, [type='email']:focus, [type='url']:focus, [type='password']:focus, [type='number']:focus, [type='date']:focus, [type='datetime-local']:focus, [type='month']:focus, [type='search']:focus, [type='tel']:focus, [type='time']:focus, [type='week']:focus, [multiple]:focus, textarea:focus, select:focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  --tw-ring-inset: var(--tw-empty,/*!*/ /*!*/);
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: #2563eb;
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  border-color: #2563eb;
 }
 
-/* --- one train's two kinds of evidence ---------------------------------- */
-
-.cards { list-style: none; margin: 0; padding: 0; }
-
-.card {
-  border: 1px solid var(--rule);
-  border-top: 2px solid var(--ink);
-  background: var(--paper-2);
-  padding: 0.8rem 1rem 1rem;
-  margin: 0 0 1rem;
-  display: grid;
-  gap: 0.6rem;
-  grid-template-columns: 1fr 1fr;
+input::-moz-placeholder, textarea::-moz-placeholder {
+  color: #6b7280;
+  opacity: 1;
 }
 
-.card[data-recommendable="no"] { opacity: 0.84; border-top-color: var(--rule); }
+input::placeholder,textarea::placeholder {
+  color: #6b7280;
+  opacity: 1;
+}
 
-.card-head {
-  grid-column: 1 / -1;
+::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+}
+
+::-webkit-date-and-time-value {
+  min-height: 1.5em;
+  text-align: inherit;
+}
+
+::-webkit-datetime-edit {
+  display: inline-flex;
+}
+
+::-webkit-datetime-edit,::-webkit-datetime-edit-year-field,::-webkit-datetime-edit-month-field,::-webkit-datetime-edit-day-field,::-webkit-datetime-edit-hour-field,::-webkit-datetime-edit-minute-field,::-webkit-datetime-edit-second-field,::-webkit-datetime-edit-millisecond-field,::-webkit-datetime-edit-meridiem-field {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+select {
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+  background-position: right 0.5rem center;
+  background-repeat: no-repeat;
+  background-size: 1.5em 1.5em;
+  padding-right: 2.5rem;
+  -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+}
+
+[multiple],[size]:where(select:not([size="1"])) {
+  background-image: initial;
+  background-position: initial;
+  background-repeat: unset;
+  background-size: initial;
+  padding-right: 0.75rem;
+  -webkit-print-color-adjust: unset;
+          print-color-adjust: unset;
+}
+
+[type='checkbox'],[type='radio'] {
+  -webkit-appearance: none;
+     -moz-appearance: none;
+          appearance: none;
+  padding: 0;
+  -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+  display: inline-block;
+  vertical-align: middle;
+  background-origin: border-box;
+  -webkit-user-select: none;
+     -moz-user-select: none;
+          user-select: none;
+  flex-shrink: 0;
+  height: 1rem;
+  width: 1rem;
+  color: #2563eb;
+  background-color: #fff;
+  border-color: #6b7280;
+  border-width: 1px;
+  --tw-shadow: 0 0 #0000;
+}
+
+[type='checkbox'] {
+  border-radius: 0px;
+}
+
+[type='radio'] {
+  border-radius: 100%;
+}
+
+[type='checkbox']:focus,[type='radio']:focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  --tw-ring-inset: var(--tw-empty,/*!*/ /*!*/);
+  --tw-ring-offset-width: 2px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: #2563eb;
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+[type='checkbox']:checked,[type='radio']:checked {
+  border-color: transparent;
+  background-color: currentColor;
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+[type='checkbox']:checked {
+  background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e");
+}
+
+@media (forced-colors: active)  {
+  [type='checkbox']:checked {
+    -webkit-appearance: auto;
+       -moz-appearance: auto;
+            appearance: auto;
+  }
+}
+
+[type='radio']:checked {
+  background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3e%3ccircle cx='8' cy='8' r='3'/%3e%3c/svg%3e");
+}
+
+@media (forced-colors: active)  {
+  [type='radio']:checked {
+    -webkit-appearance: auto;
+       -moz-appearance: auto;
+            appearance: auto;
+  }
+}
+
+[type='checkbox']:checked:hover,[type='checkbox']:checked:focus,[type='radio']:checked:hover,[type='radio']:checked:focus {
+  border-color: transparent;
+  background-color: currentColor;
+}
+
+[type='checkbox']:indeterminate {
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 16 16'%3e%3cpath stroke='white' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M4 8h8'/%3e%3c/svg%3e");
+  border-color: transparent;
+  background-color: currentColor;
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+@media (forced-colors: active)  {
+  [type='checkbox']:indeterminate {
+    -webkit-appearance: auto;
+       -moz-appearance: auto;
+            appearance: auto;
+  }
+}
+
+[type='checkbox']:indeterminate:hover,[type='checkbox']:indeterminate:focus {
+  border-color: transparent;
+  background-color: currentColor;
+}
+
+[type='file'] {
+  background: unset;
+  border-color: inherit;
+  border-width: 0;
+  border-radius: 0;
+  padding: 0;
+  font-size: unset;
+  line-height: inherit;
+}
+
+[type='file']:focus {
+  outline: 1px solid ButtonText;
+  outline: 1px auto -webkit-focus-ring-color;
+}
+
+/* Verbatim from the Stitch screens: the icon font is sized by the type
+   * scale, so it has to be a 1em box or it drags the line height around. */
+
+.material-symbols-outlined,
+  .material-symbols-rounded,
+  .material-symbols-sharp,
+  .material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+/* The page hides panels, result regions and the run logs with [hidden], and
+   * every one of those is also a flex or grid child, whose display would
+   * otherwise win. The design ships this rule for the same reason. */
+
+[hidden] {
+  display: none !important;
+}
+
+/* The app sets this on the date and time inputs so the picker indicator is
+   * legible against the dark surface; without it the glyph renders near-black.
+   * Chromium only, and harmless elsewhere. */
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.85);
+  cursor: pointer;
+}
+
+/* The signal aspects. A verdict's colour is declared once, here, keyed on
+   * the aspect the engine's verdict maps to -- not chosen by whichever
+   * renderer happens to be drawing it. The four are exhaustive: query.js
+   * maps every verdict tier1 can return onto one of them, and a verdict that
+   * arrived with no colour would render as plain text, which for "Don't take"
+   * is the one failure that matters.
+   *
+   * The hues are the design's own tokens: success, dark-secondary, dark-error
+   * and dark-on-surface-variant. The /15 wash and /30 edge mirror the weights
+   * the Stitch cards use for their verdict badges.
+   */
+
+[data-aspect="go"] {
+  --aspect-ink: #34D399;
+  --aspect-wash: rgba(52, 211, 153, 0.15);
+  --aspect-edge: rgba(52, 211, 153, 0.30);
+}
+
+[data-aspect="caution"] {
+  --aspect-ink: #F59E0B;
+  --aspect-wash: rgba(245, 158, 11, 0.15);
+  --aspect-edge: rgba(245, 158, 11, 0.30);
+}
+
+[data-aspect="stop"] {
+  --aspect-ink: #F87171;
+  --aspect-wash: rgba(248, 113, 113, 0.15);
+  --aspect-edge: rgba(248, 113, 113, 0.30);
+}
+
+[data-aspect="unlit"] {
+  --aspect-ink: #94A3B8;
+  --aspect-wash: rgba(148, 163, 184, 0.15);
+  --aspect-edge: rgba(148, 163, 184, 0.30);
+}
+
+.aspect-ink  {
+  color: var(--aspect-ink);
+}
+
+.aspect-fill {
+  background-color: var(--aspect-ink);
+}
+
+.aspect-wash {
+  background-color: var(--aspect-wash);
+}
+
+.aspect-edge {
+  border-color: var(--aspect-edge);
+}
+
+/* Two ambient backgrounds, because the Stitch screens carry two: the three
+   * inner screens put the glow at 22% 18%, the homepage at 22% 52%. On one
+   * page the shell keeps the inner-screen value and the home variant is
+   * switched on while the assess panel is in its empty state. */
+
+.dark-ambient-bg {
+  background:
+      radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.06) 0%, rgba(5, 8, 13, 0) 45%),
+      linear-gradient(135deg, #020305 0%, #05080D 55%, #0A131F 100%);
+}
+
+.dark-ambient-bg.is-home {
+  background:
+      radial-gradient(circle at 22% 52%, rgba(56, 189, 248, 0.07) 0%, rgba(5, 8, 13, 0) 48%),
+      linear-gradient(135deg, #020305 0%, #05080D 55%, #0A131F 100%);
+}
+
+/* ---- status lines ---------------------------------------------------- */
+
+/* views.js writes plain text into these; app.js builds a box. Both have to
+   * read as deliberate rather than as a stray paragraph. */
+
+.status:not(:empty) {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 14px;
+  line-height: 21px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+.status[data-kind="error"]:not(:empty) {
+  --tw-text-opacity: 1;
+  color: rgb(254 202 202 / var(--tw-text-opacity, 1));
+}
+
+/* ---- the panel lead paragraphs --------------------------------------- */
+
+.basis,
+  .thin,
+  .excluded,
+  .leg-hint,
+  .conditions-note {
+  text-wrap: pretty;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+.thin {
+  --tw-text-opacity: 1;
+  color: rgb(245 158 11 / var(--tw-text-opacity, 1));
+}
+
+/* ---- generic cards --------------------------------------------------- */
+
+.cards {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
-  flex-wrap: wrap;
+  list-style-type: none;
+  flex-direction: column;
+  gap: 16px;
 }
 
-.card-train {
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-weight: 600;
-  font-size: 1.05rem;
+.card,
+  .journey,
+  .cx-conn,
+  .cx-risk,
+  .cx-head,
+  .pick,
+  .forecast,
+  .disagree {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 8px;
+  border-width: 1px;
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+  --tw-bg-opacity: 1;
+  background-color: rgb(11 17 26 / var(--tw-bg-opacity, 1));
+  padding: 24px;
 }
 
-.card-time { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
-
-.evidence { min-width: 0; }
-
-.evidence h4 {
-  margin: 0 0 0.3rem;
-  font-size: 0.72rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
-  border-bottom: 1px solid var(--rule);
-  padding-bottom: 0.2rem;
+.card[data-recommendable="no"] {
+  border-style: dashed;
 }
-
-.evidence-lead { margin: 0 0 0.4rem; font-weight: 500; }
-
-.facts {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.1rem 0.6rem;
-  margin: 0;
-  font-size: 0.86rem;
-}
-
-.facts dt { color: var(--ink-soft); }
-.facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-
-.thin, .excluded, .basis {
-  font-size: 0.78rem;
-  color: var(--ink-soft);
-  margin: 0.45rem 0 0;
-}
-
-.thin { color: var(--stamp); }
 
 .disagree {
-  grid-column: 1 / -1;
-  border-top: 1px dashed var(--rule);
-  padding-top: 0.5rem;
+  border-color: rgb(245 158 11 / 0.4);
+  background-color: rgb(120 53 15 / 0.25);
 }
 
-.disagree p { margin: 0; }
-
-.card-actions { grid-column: 1 / -1; }
-
-.linkish {
-  appearance: none;
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  font-size: 0.85rem;
-  color: var(--stamp);
-  text-decoration: underline;
-  cursor: pointer;
+.forecast {
+  border-color: rgb(45 212 191 / 0.4);
 }
 
-/* --- the retrospective report ------------------------------------------- */
-
-.journey {
-  border: 1px solid var(--rule);
-  border-top: 2px solid var(--ink);
-  background: var(--paper-2);
-  padding: 0.8rem 1rem 1rem;
-  margin: 1.2rem 0;
-}
-
-.journey[data-outcome]:not([data-outcome="completed"]) {
-  border-top-color: var(--stamp);
-}
-
-.journey-head {
+.card-head,
+  .journey-head {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
+  gap: 8px;
+  border-bottom-width: 1px;
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+  padding-bottom: 8px;
 }
 
 .journey-head h3 {
-  margin: 0;
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-size: 1.05rem;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 20px;
+  line-height: 26px;
+  letter-spacing: -0.25px;
+  font-weight: 600;
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+}
+
+.card-train,
+  .pick-train {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 20px;
+  line-height: 26px;
+  letter-spacing: -0.25px;
+  font-weight: 600;
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+}
+
+.card-time,
+  .cx-leg-date {
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
 }
 
 .outcome {
-  font-size: 0.72rem;
-  letter-spacing: 0.1em;
+  border-radius: 4px;
+  border-width: 1px;
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+  --tw-bg-opacity: 1;
+  background-color: rgb(17 26 38 / var(--tw-bg-opacity, 1));
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0px;
+  font-weight: 400;
   text-transform: uppercase;
-  color: var(--ink-soft);
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+  --tw-text-opacity: 1;
+  color: rgb(56 189 248 / var(--tw-text-opacity, 1));
+}
+
+/* A journey that did not complete is not a journey with missing numbers; it
+   * is a different kind of record, and it should not look like the others. */
+
+.journey[data-outcome]:not([data-outcome="completed"]) {
+  border-color: rgb(38 56 79 / 0.6);
+  --tw-bg-opacity: 1;
+  background-color: rgb(4 6 10 / var(--tw-bg-opacity, 1));
+}
+
+.journey[data-outcome]:not([data-outcome="completed"]) .outcome {
+  --tw-text-opacity: 1;
+  color: rgb(245 158 11 / var(--tw-text-opacity, 1));
+}
+
+/* ---- definition lists of figures ------------------------------------- */
+
+.facts,
+  .totals {
+  margin: 0px;
+  display: grid;
+  -moz-column-gap: 16px;
+       column-gap: 16px;
+  row-gap: 4px;
+  grid-template-columns: auto 1fr;
 }
 
 .totals {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: 0.2rem 0.8rem;
-  margin: 0.7rem 0 0;
+  gap: 16px;
 }
 
-.totals dt {
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
+@media (min-width: 40rem) {
+  .totals {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.totals dt,
+  .facts dt {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+  font-weight: 600;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+.totals dd,
+  .facts dd {
+  margin: 0px;
+  font-family: "Space Mono", monospace;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+}
+
+@media (min-width: 40rem) {
+  .totals dt {
+    grid-row-start: 1;
+  }
 }
 
 .totals dd {
-  margin: 0;
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-size: 1.1rem;
-  font-variant-numeric: tabular-nums;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 20px;
+  line-height: 26px;
+  letter-spacing: -0.25px;
+  font-weight: 600;
 }
 
-.progress-chart {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin: 0.8rem 0;
-  background: var(--paper);
-  border: 1px solid var(--rule);
+@media (min-width: 40rem) {
+  .totals dd {
+    grid-row-start: 2;
+  }
 }
 
-.axis-zero { stroke: var(--rule); stroke-width: 1; }
-.axis-label, .station-label, .dot-label, .gap-mark {
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-size: 11px;
-  fill: var(--ink-soft);
+/* ---- the picked train, and the headline rates ------------------------ */
+
+.pick-label,
+  .cx-head-label {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
 }
-.dot-label { fill: var(--ink); font-weight: 600; }
-.gap-mark { fill: var(--stamp); font-size: 13px; font-weight: 600; }
-.progress-line { fill: none; stroke: var(--stamp); stroke-width: 2; }
-.progress-dot { fill: var(--stamp); }
+
+.cx-head-rate {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 28px;
+  line-height: 32px;
+  letter-spacing: -0.5px;
+  font-weight: 600;
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+  --tw-text-opacity: 1;
+  color: rgb(56 189 248 / var(--tw-text-opacity, 1));
+}
+
+@media (min-width: 48rem) {
+  .cx-head-rate {
+    font-size: 40px;
+    line-height: 44px;
+    letter-spacing: -1px;
+    font-weight: 600;
+  }
+}
+
+.cx-head-sub,
+  .pick-alt {
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+.pick-reason,
+  .evidence-lead {
+  text-wrap: pretty;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+}
+
+.pick-rule {
+  text-wrap: pretty;
+  border-top-width: 1px;
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+  padding-top: 4px;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+/* ---- the two kinds of evidence, side by side and never merged -------- */
+
+.evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 6px;
+  --tw-bg-opacity: 1;
+  background-color: rgb(17 26 38 / var(--tw-bg-opacity, 1));
+  padding: 16px;
+}
+
+.evidence h4 {
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  text-transform: uppercase;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+/* ---- the stop table -------------------------------------------------- */
 
 .stops {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.85rem;
-  margin-top: 0.6rem;
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
 }
 
 .stops th {
+  white-space: nowrap;
+  border-bottom-width: 1px;
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+  padding-bottom: 0.75rem;
   text-align: left;
-  font-size: 0.7rem;
-  letter-spacing: 0.1em;
+  font-weight: 400;
   text-transform: uppercase;
-  color: var(--ink-soft);
-  border-bottom: 1px solid var(--ink);
-  padding: 0.25rem 0.4rem;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
 }
 
 .stops td {
-  border-bottom: 1px solid var(--rule);
-  padding: 0.3rem 0.4rem;
-  font-variant-numeric: tabular-nums;
+  border-bottom-width: 1px;
+  border-color: rgb(38 56 79 / 0.5);
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
   vertical-align: top;
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
 }
 
-.stops .cond { font-variant-numeric: normal; }
-.stops .cond .basis { display: block; margin: 0; }
-
-.worst { margin: 0.5rem 0 0; font-size: 0.86rem; }
-
-.forecast {
-  border: 1px dashed var(--rule);
-  padding: 0.8rem 1rem;
-  margin: 1.2rem 0;
+.stops .cond {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
 }
 
-.forecast h3 {
-  margin: 0 0 0.5rem;
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-size: 1rem;
+.worst {
+  text-wrap: pretty;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 14px;
+  line-height: 21px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+}
+
+/* ---- the delay chart ------------------------------------------------- */
+
+.progress-chart {
+  display: block;
+  height: auto;
+  width: 100%;
+  overflow: visible;
+}
+
+.progress-line {
+  fill: none;
+  stroke: #38BDF8;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.progress-dot {
+  fill: #38BDF8;
+}
+
+.dot-label,
+  .station-label,
+  .axis-label {
+  font-family: "Space Mono", monospace;
+  font-size: 9px;
+  fill: #94A3B8;
+}
+
+.dot-label {
+  fill: #F1F5F9;
+}
+
+.axis-zero {
+  stroke: #26384F;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+/* A stop with no record is a gap, not a zero. */
+
+.gap-mark {
+  font-family: "Space Mono", monospace;
+  font-size: 11px;
+  fill: #F59E0B;
+}
+
+/* ---- warnings, shown as context ------------------------------------- */
+
+.warnings {
+  display: flex;
+  list-style-type: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.warning {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  border-radius: 6px;
+  --tw-bg-opacity: 1;
+  background-color: rgb(17 26 38 / var(--tw-bg-opacity, 1));
+  padding: 16px;
+}
+
+.warning-text {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 14px;
+  line-height: 21px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
 }
 
 .warning-where {
-  font-family: "IBM Plex Sans Condensed", sans-serif;
-  font-weight: 600;
-  margin-right: 0.4rem;
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
 }
 
-@media (max-width: 40rem) {
-  .card { grid-template-columns: 1fr; }
-  .tabs { flex-wrap: wrap; }
-  .stops { font-size: 0.78rem; }
+.warning[data-severity="warning"] {
+  border-left-width: 2px;
+  --tw-border-opacity: 1;
+  border-color: rgb(245 158 11 / var(--tw-border-opacity, 1));
 }
 
-/* ---- feature 6: connecting journeys ------------------------------------ */
-
-.legs { list-style: none; margin: 0 0 0.6rem; padding: 0; }
+/* ---- the leg builder ------------------------------------------------- */
 
 .leg-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 0.9rem;
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
   align-items: flex-end;
-  padding: 0.7rem 0;
-  border-top: 1px solid var(--rule, #d9d4cb);
+  gap: 16px;
+  border-radius: 8px;
+  border-width: 1px;
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+  --tw-bg-opacity: 1;
+  background-color: rgb(11 17 26 / var(--tw-bg-opacity, 1));
+  padding: 16px;
+}
+
+@media (min-width: 40rem) {
+  .leg-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .leg-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .leg-label {
-  flex: 0 0 100%;
-  margin: 0;
-  font-family: "IBM Plex Sans Condensed", system-ui, sans-serif;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: 0.72rem;
-  color: var(--muted, #6a6257);
+  letter-spacing: 0.05em;
+  --tw-text-opacity: 1;
+  color: rgb(56 189 248 / var(--tw-text-opacity, 1));
 }
 
-.leg-row .field { margin: 0; }
-.leg-row input[readonly] { background: #efece6; color: #6a6257; }
-
-.leg-hint {
-  flex: 0 0 100%;
-  margin: 0.2rem 0 0;
-  font-size: 0.8rem;
-  color: var(--muted, #6a6257);
+@media (min-width: 40rem) {
+  .leg-label {
+    grid-column: span 2 / span 2;
+  }
 }
 
-.leg-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0; }
-.leg-note { margin: 0.2rem 0 0.8rem; font-size: 0.85rem; color: var(--muted, #6a6257); }
-
-.cx-head {
-  padding: 0.9rem 1rem;
-  margin: 0.6rem 0 1rem;
-  border-left: 4px solid var(--rule, #d9d4cb);
-  background: #faf8f4;
+@media (min-width: 64rem) {
+  .leg-label {
+    grid-column: span 4 / span 4;
+  }
 }
-.cx-head[data-aspect="good"] { border-left-color: #2f6f4f; }
-.cx-head[data-aspect="bad"] { border-left-color: #9c3a2e; }
-.cx-head[data-aspect="unknown"] { border-left-color: #8a8276; }
 
-.cx-head-label,
-.cx-head-sub { margin: 0; font-size: 0.78rem; color: var(--muted, #6a6257);
-  text-transform: uppercase; letter-spacing: 0.06em; }
-.cx-head-sub { text-transform: none; letter-spacing: 0; margin-bottom: 0.5rem; }
-.cx-head-rate {
-  margin: 0.1rem 0;
-  font-family: "IBM Plex Sans Condensed", system-ui, sans-serif;
+@media (min-width: 40rem) {
+  .leg-hint {
+    grid-column: span 2 / span 2;
+  }
+}
+
+@media (min-width: 64rem) {
+  .leg-hint {
+    grid-column: span 4 / span 4;
+  }
+}
+
+.field {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field label {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
   font-weight: 600;
-  font-size: 2rem;
-  line-height: 1.05;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
 }
 
-.cx-itin { list-style: none; margin: 0 0 0.4rem; padding: 0; }
+.field input {
+  width: 100%;
+  border-radius: 6px;
+  border-width: 1px;
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+  --tw-bg-opacity: 1;
+  background-color: rgb(17 26 38 / var(--tw-bg-opacity, 1));
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+  font-family: "Space Mono", monospace;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 120ms;
+  transition-timing-function: ease-out;
+}
+
+.field input:focus {
+  --tw-border-opacity: 1;
+  border-color: rgb(56 189 248 / var(--tw-border-opacity, 1));
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+  --tw-ring-opacity: 1;
+  --tw-ring-color: rgb(56 189 248 / var(--tw-ring-opacity, 1));
+}
+
+.field input:-moz-read-only {
+  --tw-bg-opacity: 1;
+  background-color: rgb(4 6 10 / var(--tw-bg-opacity, 1));
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+.field input:read-only {
+  --tw-bg-opacity: 1;
+  background-color: rgb(4 6 10 / var(--tw-bg-opacity, 1));
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+/* ---- the reconstructed itinerary ------------------------------------- */
+
+.cx-itin {
+  margin: 0px;
+  display: flex;
+  list-style-type: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0px;
+}
+
 .cx-leg {
-  display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem;
-  padding: 0.35rem 0; border-bottom: 1px dotted var(--rule, #d9d4cb);
-}
-.cx-leg-date { font-size: 0.8rem; color: var(--muted, #6a6257); }
-
-.cx-risk {
-  padding: 0.8rem 1rem; margin: 1rem 0;
-  border: 1px solid var(--rule, #d9d4cb); background: #fdf6ef;
-}
-
-.cx-conn { margin: 1.2rem 0; }
-.cx-conn .stops td[data-aspect="good"] { color: #2f6f4f; font-weight: 600; }
-.cx-conn .stops td[data-aspect="bad"] { color: #9c3a2e; font-weight: 600; }
-.cx-conn .stops td[data-aspect="unknown"] { color: #6a6257; }
-.cx-conn .stops tr.reason td {
-  font-size: 0.82rem; color: var(--muted, #6a6257);
-  padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule, #d9d4cb);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  border-radius: 6px;
+  --tw-bg-opacity: 1;
+  background-color: rgb(17 26 38 / var(--tw-bg-opacity, 1));
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
-.cx-journeys { margin: 1.4rem 0; }
-.cx-journeys .card[data-aspect="good"] { border-left: 3px solid #2f6f4f; }
-.cx-journeys .card[data-aspect="bad"] { border-left: 3px solid #9c3a2e; }
-.cx-journeys .card[data-aspect="unknown"] { border-left: 3px solid #8a8276; }
-
-/* Folded into the page's one narrow breakpoint rather than adding a second.
-   A5 asserts there is exactly one, in rem, and that no three-digit pixel
-   width appears anywhere -- a second breakpoint written in pixels reads as a
-   fixed element width to that check (this comment was itself caught by it
-   once, which is the project's own lesson about assertions a comment can
-   fail) and, worse, gives the page two different ideas of "narrow". */
 @media (max-width: 30rem) {
-  .leg-row { gap: 0.45rem; }
-  .leg-row .field { flex: 1 1 45%; }
-  .cx-head-rate { font-size: 1.6rem; }
-  .cx-leg { flex-direction: column; gap: 0.1rem; }
-  /* Five columns of timestamps do not fit a narrow screen, and the one that
-     fell off the right-hand edge was OUTCOME -- the column the whole table
-     exists to show. Tighter first, so the content still fits without
-     scrolling; the scroller below is the safety net, not the plan. */
-  .cx-conn .stops { font-size: 0.78rem; }
-  .cx-conn .stops th,
-  .cx-conn .stops td { padding-left: 0.2rem; padding-right: 0.2rem; }
+  .cx-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
-/* Whatever the width, the table scrolls rather than clipping a column. */
-.cx-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.cx-scroll .stops { min-width: 19rem; }
+.cx-journeys {
+  margin: 0px;
+  display: flex;
+  list-style-type: none;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0px;
+}
+
+/* ---- a text button that is a link in everything but element ---------- */
+
+.linkish {
+  display: inline-flex;
+  width: -moz-fit-content;
+  width: fit-content;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.25rem;
+  border-width: 0px;
+  background-color: transparent;
+  padding: 0px;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+  font-weight: 600;
+  --tw-text-opacity: 1;
+  color: rgb(56 189 248 / var(--tw-text-opacity, 1));
+  text-decoration-line: underline;
+  text-decoration-color: rgb(56 189 248 / 0.4);
+  text-underline-offset: 4px;
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 120ms;
+  transition-timing-function: ease-out;
+}
+
+.linkish:hover {
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+  text-decoration-color: #38BDF8;
+}
+
+.card-actions {
+  border-top-width: 1px;
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+  padding-top: 8px;
+}
+
+.detail,
+  .reason {
+  text-wrap: pretty;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+.conditions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pointer-events-none {
+  pointer-events: none;
+}
+
+.visible {
+  visibility: visible;
+}
+
+.absolute {
+  position: absolute;
+}
+
+.relative {
+  position: relative;
+}
+
+.left-1\/2 {
+  left: 50%;
+}
+
+.left-3 {
+  left: 0.75rem;
+}
+
+.top-0 {
+  top: 0px;
+}
+
+.mx-auto {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.ml-0\.5 {
+  margin-left: 0.125rem;
+}
+
+.block {
+  display: block;
+}
+
+.inline-block {
+  display: inline-block;
+}
+
+.inline {
+  display: inline;
+}
+
+.flex {
+  display: flex;
+}
+
+.inline-flex {
+  display: inline-flex;
+}
+
+.table {
+  display: table;
+}
+
+.grid {
+  display: grid;
+}
+
+.hidden {
+  display: none;
+}
+
+.h-1\.5 {
+  height: 0.375rem;
+}
+
+.h-2 {
+  height: 0.5rem;
+}
+
+.h-8 {
+  height: 2rem;
+}
+
+.h-auto {
+  height: auto;
+}
+
+.h-full {
+  height: 100%;
+}
+
+.max-h-\[clamp\(11rem\2c 26vw\2c 19rem\)\] {
+  max-height: clamp(11rem,26vw,19rem);
+}
+
+.min-h-screen {
+  min-height: 100vh;
+}
+
+.w-2 {
+  width: 0.5rem;
+}
+
+.w-8 {
+  width: 2rem;
+}
+
+.w-full {
+  width: 100%;
+}
+
+.w-px {
+  width: 1px;
+}
+
+.max-w-2xl {
+  max-width: 42rem;
+}
+
+.max-w-\[75rem\] {
+  max-width: 75rem;
+}
+
+.max-w-xl {
+  max-width: 36rem;
+}
+
+.flex-1 {
+  flex: 1 1 0%;
+}
+
+.shrink-0 {
+  flex-shrink: 0;
+}
+
+.select-none {
+  -webkit-user-select: none;
+     -moz-user-select: none;
+          user-select: none;
+}
+
+.list-none {
+  list-style-type: none;
+}
+
+.grid-cols-1 {
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+.grid-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.flex-col {
+  flex-direction: column;
+}
+
+.flex-wrap {
+  flex-wrap: wrap;
+}
+
+.items-start {
+  align-items: flex-start;
+}
+
+.items-end {
+  align-items: flex-end;
+}
+
+.items-center {
+  align-items: center;
+}
+
+.items-baseline {
+  align-items: baseline;
+}
+
+.justify-center {
+  justify-content: center;
+}
+
+.justify-between {
+  justify-content: space-between;
+}
+
+.gap-0\.5 {
+  gap: 0.125rem;
+}
+
+.gap-1 {
+  gap: 0.25rem;
+}
+
+.gap-1\.5 {
+  gap: 0.375rem;
+}
+
+.gap-gutter-lg {
+  gap: 24px;
+}
+
+.gap-gutter-md {
+  gap: 16px;
+}
+
+.gap-gutter-sm {
+  gap: 8px;
+}
+
+.gap-gutter-xl {
+  gap: 32px;
+}
+
+.gap-gutter-xs {
+  gap: 4px;
+}
+
+.overflow-hidden {
+  overflow: hidden;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.text-pretty {
+  text-wrap: pretty;
+}
+
+.rounded {
+  border-radius: 4px;
+}
+
+.rounded-full {
+  border-radius: 9999px;
+}
+
+.rounded-lg {
+  border-radius: 8px;
+}
+
+.rounded-md {
+  border-radius: 6px;
+}
+
+.rounded-sm {
+  border-radius: 2px;
+}
+
+.border {
+  border-width: 1px;
+}
+
+.border-b {
+  border-bottom-width: 1px;
+}
+
+.border-b-2 {
+  border-bottom-width: 2px;
+}
+
+.border-t {
+  border-top-width: 1px;
+}
+
+.border-dark-error\/40 {
+  border-color: rgb(248 113 113 / 0.4);
+}
+
+.border-dark-outline-variant {
+  --tw-border-opacity: 1;
+  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
+}
+
+.border-transparent {
+  border-color: transparent;
+}
+
+.bg-dark-error {
+  --tw-bg-opacity: 1;
+  background-color: rgb(248 113 113 / var(--tw-bg-opacity, 1));
+}
+
+.bg-dark-error-container\/30 {
+  background-color: rgb(127 29 29 / 0.3);
+}
+
+.bg-dark-error-container\/40 {
+  background-color: rgb(127 29 29 / 0.4);
+}
+
+.bg-dark-primary {
+  --tw-bg-opacity: 1;
+  background-color: rgb(56 189 248 / var(--tw-bg-opacity, 1));
+}
+
+.bg-dark-surface {
+  --tw-bg-opacity: 1;
+  background-color: rgb(5 8 13 / var(--tw-bg-opacity, 1));
+}
+
+.bg-dark-surface-container {
+  --tw-bg-opacity: 1;
+  background-color: rgb(17 26 38 / var(--tw-bg-opacity, 1));
+}
+
+.bg-dark-surface-container-high {
+  --tw-bg-opacity: 1;
+  background-color: rgb(24 36 52 / var(--tw-bg-opacity, 1));
+}
+
+.bg-dark-surface-container-highest {
+  --tw-bg-opacity: 1;
+  background-color: rgb(32 48 68 / var(--tw-bg-opacity, 1));
+}
+
+.bg-dark-surface-container-low {
+  --tw-bg-opacity: 1;
+  background-color: rgb(11 17 26 / var(--tw-bg-opacity, 1));
+}
+
+.bg-dark-surface-container-lowest\/60 {
+  background-color: rgb(4 6 10 / 0.6);
+}
+
+.bg-dark-surface-container-lowest\/70 {
+  background-color: rgb(4 6 10 / 0.7);
+}
+
+.bg-dark-surface-container-lowest\/80 {
+  background-color: rgb(4 6 10 / 0.8);
+}
+
+.p-gutter-lg {
+  padding: 24px;
+}
+
+.p-gutter-md {
+  padding: 16px;
+}
+
+.px-1\.5 {
+  padding-left: 0.375rem;
+  padding-right: 0.375rem;
+}
+
+.px-2 {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.px-3 {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.px-gutter-lg {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.px-gutter-md {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.py-0\.5 {
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+
+.py-1 {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+
+.py-1\.5 {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+
+.py-2\.5 {
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+}
+
+.py-3 {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.py-gutter-lg {
+  padding-top: 24px;
+  padding-bottom: 24px;
+}
+
+.py-gutter-md {
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+
+.py-gutter-xl {
+  padding-top: 32px;
+  padding-bottom: 32px;
+}
+
+.pb-gutter-lg {
+  padding-bottom: 24px;
+}
+
+.pb-gutter-sm {
+  padding-bottom: 8px;
+}
+
+.pb-gutter-xl {
+  padding-bottom: 32px;
+}
+
+.pl-10 {
+  padding-left: 2.5rem;
+}
+
+.pr-3 {
+  padding-right: 0.75rem;
+}
+
+.pt-1 {
+  padding-top: 0.25rem;
+}
+
+.pt-2 {
+  padding-top: 0.5rem;
+}
+
+.pt-gutter-md {
+  padding-top: 16px;
+}
+
+.pt-gutter-sm {
+  padding-top: 8px;
+}
+
+.font-body {
+  font-family: "Instrument Sans", sans-serif;
+}
+
+.font-display {
+  font-family: "Space Grotesk", sans-serif;
+}
+
+.font-headline {
+  font-family: "Space Grotesk", sans-serif;
+}
+
+.font-label {
+  font-family: "Instrument Sans", sans-serif;
+}
+
+.font-mono {
+  font-family: "Space Mono", monospace;
+}
+
+.text-body-lg {
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: 0px;
+  font-weight: 400;
+}
+
+.text-body-md {
+  font-size: 14px;
+  line-height: 21px;
+  letter-spacing: 0px;
+  font-weight: 400;
+}
+
+.text-body-sm {
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0px;
+  font-weight: 400;
+}
+
+.text-display-lg-mobile {
+  font-size: 32px;
+  line-height: 36px;
+  letter-spacing: -0.75px;
+  font-weight: 700;
+}
+
+.text-headline-lg {
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -0.5px;
+  font-weight: 600;
+}
+
+.text-headline-md {
+  font-size: 20px;
+  line-height: 26px;
+  letter-spacing: -0.25px;
+  font-weight: 600;
+}
+
+.text-label-lg {
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0px;
+  font-weight: 600;
+}
+
+.text-label-md {
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+  font-weight: 600;
+}
+
+.text-mono-md {
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0px;
+  font-weight: 400;
+}
+
+.text-mono-sm {
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0px;
+  font-weight: 400;
+}
+
+.text-title-md {
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: 0px;
+  font-weight: 600;
+}
+
+.uppercase {
+  text-transform: uppercase;
+}
+
+.tabular-nums {
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+}
+
+.tracking-tight {
+  letter-spacing: -0.025em;
+}
+
+.tracking-wider {
+  letter-spacing: 0.05em;
+}
+
+.text-dark-error {
+  --tw-text-opacity: 1;
+  color: rgb(248 113 113 / var(--tw-text-opacity, 1));
+}
+
+.text-dark-on-error-container {
+  --tw-text-opacity: 1;
+  color: rgb(254 202 202 / var(--tw-text-opacity, 1));
+}
+
+.text-dark-on-primary {
+  --tw-text-opacity: 1;
+  color: rgb(6 24 38 / var(--tw-text-opacity, 1));
+}
+
+.text-dark-on-surface {
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+}
+
+.text-dark-on-surface-variant {
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+
+.text-dark-primary {
+  --tw-text-opacity: 1;
+  color: rgb(56 189 248 / var(--tw-text-opacity, 1));
+}
+
+.text-dark-secondary {
+  --tw-text-opacity: 1;
+  color: rgb(245 158 11 / var(--tw-text-opacity, 1));
+}
+
+.antialiased {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.outline {
+  outline-style: solid;
+}
+
+.filter {
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+
+.transition-colors {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+
+.duration-state-change {
+  transition-duration: 120ms;
+}
+
+.ease-state-change {
+  transition-timing-function: ease-out;
+}
+
+/* ---- the designs' own keyframes, unchanged -------------------------------- */
+
+@keyframes caret-blink {
+  0%, 49%   {
+    opacity: 1;
+  }
+
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+.typed-caret {
+  animation: caret-blink 0.9s infinite;
+}
+
+@keyframes interchange-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.28);
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+
+  50% {
+    box-shadow: 0 0 0 5px rgba(56, 189, 248, 0);
+    border-color: rgba(56, 189, 248, 0.85);
+  }
+}
+
+.btn-interchange-attention {
+  animation: interchange-pulse 2.4s ease-in-out infinite;
+}
+
+.btn-interchange-attention:hover {
+  animation: none;
+}
+
+/* ---- the floor below the design ------------------------------------------
+ * 375 px is the narrowest screen this is expected to work on, and the design's
+ * own breakpoints start at Tailwind's md (768 px). These rules are what holds
+ * between 320 and 480, and the checkpoint looks for this block by name.
+ */
+
+@media (max-width: 30rem) {
+  /* The page margin token is 24px; below 480 that is most of a phone's width
+   * spent on nothing. */
+
+  .page-shell {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  /* Mono rows of arrival times are tabular and will not wrap mid-figure; let
+   * the row scroll rather than push the layout wider than the screen. */
+
+  .mono-row-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* A run log is a three-column grid at md and above and a single column
+   * here; its tiles should not also carry desktop padding. */
+
+  .details-panel > * {
+    padding: 12px;
+  }
+}
+
+/* ---- motion, and the keyboard ---------------------------------------------
+ * The typed headline and the interchange pulse are decoration. Anyone who has
+ * asked the system for less motion gets the end state and no animation. The
+ * homepage design ships the first of these; the rest follow from it.
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  .typed-caret,
+  .btn-interchange-attention {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Tailwind emits a focus-visible variant for every focus-visible: utility the
+ * markup uses, and the design uses them throughout. This is the floor for
+ * anything that has none: a control must never be focusable invisibly. */
+
+:focus-visible {
+  outline: 2px solid #38BDF8;
+  outline-offset: 2px;
+}
+
+/* ===========================================================================
+ * What views.js renders.
+ *
+ * The train-report and feasibility views build their DOM in JavaScript with
+ * semantic class names -- .journey, .stops, .cx-conn and so on. Those names
+ * are styled here, in the design's own tokens, rather than by rewriting four
+ * hundred lines of renderer into utility-class string concatenation. The
+ * renderers are asserted on their contents (U3: no arithmetic on a
+ * probability, no parsing of a count, no blended figure), so leaving them
+ * untouched is also what keeps those assertions trivially true.
+ * ======================================================================== */
+
+/* ---- the hero wireframe -------------------------------------------------
+ * Generated by design/gen_hero_train.py, which projects a 3D body section
+ * through a perspective camera; the stroke colour lives here so the drawing
+ * follows the theme instead of carrying 150 hard-coded fills.
+ */
+
+.hero-train .tw-track,
+.hero-train .tw-body,
+.hero-train .tw-glass,
+.hero-train .tw-gear,
+.hero-train .tw-panto,
+.hero-train .tw-face {
+  fill: none;
+  stroke: #38BDF8;
+  stroke-width: 1;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Glass reads a shade brighter than the shell, which is what separates the
+   windscreen and the window band from the body lines around them. */
+
+.hero-train .tw-glass {
+  stroke: #7DD3FC;
+}
+
+.hero-train .tw-lamp {
+  fill: #E0F2FE;
+  stroke: none;
+}
+
+/* The headlamps are the only lit thing in the drawing, so they carry a halo
+   rather than a heavier stroke. */
+
+.hero-train .tw-lamp-halo {
+  fill: #38BDF8;
+  opacity: 0.25;
+  stroke: none;
+}
+
+.selection\:bg-dark-primary *::-moz-selection {
+  --tw-bg-opacity: 1;
+  background-color: rgb(56 189 248 / var(--tw-bg-opacity, 1));
+}
+
+.selection\:bg-dark-primary *::selection {
+  --tw-bg-opacity: 1;
+  background-color: rgb(56 189 248 / var(--tw-bg-opacity, 1));
+}
+
+.selection\:text-dark-on-primary *::-moz-selection {
+  --tw-text-opacity: 1;
+  color: rgb(6 24 38 / var(--tw-text-opacity, 1));
+}
+
+.selection\:text-dark-on-primary *::selection {
+  --tw-text-opacity: 1;
+  color: rgb(6 24 38 / var(--tw-text-opacity, 1));
+}
+
+.selection\:bg-dark-primary::-moz-selection {
+  --tw-bg-opacity: 1;
+  background-color: rgb(56 189 248 / var(--tw-bg-opacity, 1));
+}
+
+.selection\:bg-dark-primary::selection {
+  --tw-bg-opacity: 1;
+  background-color: rgb(56 189 248 / var(--tw-bg-opacity, 1));
+}
+
+.selection\:text-dark-on-primary::-moz-selection {
+  --tw-text-opacity: 1;
+  color: rgb(6 24 38 / var(--tw-text-opacity, 1));
+}
+
+.selection\:text-dark-on-primary::selection {
+  --tw-text-opacity: 1;
+  color: rgb(6 24 38 / var(--tw-text-opacity, 1));
+}
+
+.hover\:border-dark-outline:hover {
+  --tw-border-opacity: 1;
+  border-color: rgb(100 116 139 / var(--tw-border-opacity, 1));
+}
+
+.hover\:border-dark-primary:hover {
+  --tw-border-opacity: 1;
+  border-color: rgb(56 189 248 / var(--tw-border-opacity, 1));
+}
+
+.hover\:border-dark-primary\/60:hover {
+  border-color: rgb(56 189 248 / 0.6);
+}
+
+.hover\:bg-dark-primary-container:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(14 165 233 / var(--tw-bg-opacity, 1));
+}
+
+.hover\:bg-dark-surface-container:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(17 26 38 / var(--tw-bg-opacity, 1));
+}
+
+.hover\:text-dark-on-surface:hover {
+  --tw-text-opacity: 1;
+  color: rgb(241 245 249 / var(--tw-text-opacity, 1));
+}
+
+.hover\:text-dark-primary:hover {
+  --tw-text-opacity: 1;
+  color: rgb(56 189 248 / var(--tw-text-opacity, 1));
+}
+
+.focus\:border-dark-primary:focus {
+  --tw-border-opacity: 1;
+  border-color: rgb(56 189 248 / var(--tw-border-opacity, 1));
+}
+
+.focus\:outline-none:focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.focus\:ring-1:focus {
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+
+.focus\:ring-dark-primary:focus {
+  --tw-ring-opacity: 1;
+  --tw-ring-color: rgb(56 189 248 / var(--tw-ring-opacity, 1));
+}
+
+.focus-visible\:outline:focus-visible {
+  outline-style: solid;
+}
+
+.focus-visible\:outline-2:focus-visible {
+  outline-width: 2px;
+}
+
+.focus-visible\:outline-offset-2:focus-visible {
+  outline-offset: 2px;
+}
+
+.focus-visible\:outline-dark-primary:focus-visible {
+  outline-color: #38BDF8;
+}
+
+.focus-visible\:ring-2:focus-visible {
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+
+.focus-visible\:ring-dark-primary:focus-visible {
+  --tw-ring-opacity: 1;
+  --tw-ring-color: rgb(56 189 248 / var(--tw-ring-opacity, 1));
+}
+
+.active\:bg-dark-primary:active {
+  --tw-bg-opacity: 1;
+  background-color: rgb(56 189 248 / var(--tw-bg-opacity, 1));
+}
+
+.disabled\:cursor-not-allowed:disabled {
+  cursor: not-allowed;
+}
+
+.disabled\:opacity-60:disabled {
+  opacity: 0.6;
+}
+
+.aria-selected\:border-dark-primary[aria-selected="true"] {
+  --tw-border-opacity: 1;
+  border-color: rgb(56 189 248 / var(--tw-border-opacity, 1));
+}
+
+.aria-selected\:bg-dark-surface-container-lowest[aria-selected="true"] {
+  --tw-bg-opacity: 1;
+  background-color: rgb(4 6 10 / var(--tw-bg-opacity, 1));
+}
+
+.aria-selected\:text-dark-primary[aria-selected="true"] {
+  --tw-text-opacity: 1;
+  color: rgb(56 189 248 / var(--tw-text-opacity, 1));
+}
+
+@media (min-width: 40rem) {
+  .sm\:grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sm\:flex-row {
+    flex-direction: row;
+  }
+
+  .sm\:items-start {
+    align-items: flex-start;
+  }
+}
+
+@media (min-width: 48rem) {
+  .md\:col-span-3 {
+    grid-column: span 3 / span 3;
+  }
+
+  .md\:grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .md\:grid-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .md\:grid-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .md\:whitespace-nowrap {
+    white-space: nowrap;
+  }
+
+  .md\:px-page-margin {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .md\:py-section {
+    padding-top: 48px;
+    padding-bottom: 48px;
+  }
+
+  .md\:text-\[44px\] {
+    font-size: 44px;
+  }
+
+  .md\:leading-\[52px\] {
+    line-height: 52px;
+  }
+}
+
+@media (min-width: 64rem) {
+  .lg\:col-span-3 {
+    grid-column: span 3 / span 3;
+  }
+
+  .lg\:col-span-4 {
+    grid-column: span 4 / span 4;
+  }
+
+  .lg\:col-span-5 {
+    grid-column: span 5 / span 5;
+  }
+
+  .lg\:col-span-7 {
+    grid-column: span 7 / span 7;
+  }
+
+  .lg\:grid-cols-12 {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .lg\:justify-end {
+    justify-content: flex-end;
+  }
+
+  .lg\:border-l {
+    border-left-width: 1px;
+  }
+
+  .lg\:border-t-0 {
+    border-top-width: 0px;
+  }
+
+  .lg\:pl-gutter-lg {
+    padding-left: 24px;
+  }
+
+  .lg\:pt-0 {
+    padding-top: 0px;
+  }
+}
+
+@media (min-width: 80rem) {
+  .xl\:text-\[48px\] {
+    font-size: 48px;
+  }
+
+  .xl\:leading-\[54px\] {
+    line-height: 54px;
+  }
+}

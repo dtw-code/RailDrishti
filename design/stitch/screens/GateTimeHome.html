@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GateTime — Find the safest train</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .dark-ambient-bg {
+      background: radial-gradient(circle at 22% 52%, rgba(56, 189, 248, 0.07) 0%, rgba(5, 8, 13, 0) 48%),
+                  linear-gradient(135deg, #020305 0%, #05080D 55%, #0A131F 100%);
+    }
+    @keyframes caret-blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .typed-caret {
+      animation: caret-blink 0.9s infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .typed-caret { animation: none; }
+    }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-screen flex flex-col dark-ambient-bg">
+
+    <!-- Top Navigation Bar -->
+    <header class="w-full border-b border-dark-outline-variant bg-dark-surface-container-lowest/80">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-md flex items-center justify-between gap-gutter-md">
+        <a href="#" class="flex items-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-sm">
+          <span class="material-symbols-outlined text-headline-md text-dark-primary" aria-hidden="true">train</span>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tracking-tight">GateTime</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums px-1.5 py-0.5 rounded bg-dark-surface-container-high border border-dark-outline-variant">IST</span>
+        </a>
+
+        <nav aria-label="Primary" class="hidden md:flex items-center gap-gutter-lg">
+          <a href="../gatetime-home/GateTimeHome.html" aria-current="page" class="font-label text-label-md text-dark-primary transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Corridors</span>
+          </a>
+          <a href="../gatetime-results/GateTimeResults.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Deadline risk</span>
+          </a>
+          <a href="../gatetime-train-report/GateTimeTrainReport.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Train report</span>
+          </a>
+          <a href="../gatetime-feasibility/GateTimeFeasibility.html" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Check feasibility</span>
+          </a>
+          <a href="#methodology" class="font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Methodology</span>
+          </a>
+          <span class="h-4 w-px bg-dark-outline-variant" aria-hidden="true"></span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">LKO → NDLS</span>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Hero: Left (Dynamic Headline + Train Outline) / Right (Input Forms) -->
+    <main id="corridor-assessment" class="flex-1 w-full flex items-center">
+      <div class="w-full max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-xl md:py-section">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+
+          <!-- Left Column: Dynamic Display Headline + Train Outline -->
+          <div class="lg:col-span-7 flex flex-col gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="inline-flex items-center gap-gutter-sm">
+                <span class="inline-block w-2 h-2 rounded-full bg-dark-primary" aria-hidden="true"></span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary uppercase tracking-wider">CORRIDOR PUNCTUALITY TELEMETRY</span>
+              </div>
+
+              <h1
+                data-component-id="typography-display"
+                data-component-type="typography"
+                data-component-variant="display"
+                data-design-text-token="display-lg"
+                class="font-display text-display-lg-mobile md:text-[44px] md:leading-[52px] xl:text-[48px] xl:leading-[54px] text-dark-on-surface"
+              >
+                Find the safest train
+                <span class="block text-dark-primary md:whitespace-nowrap"><span id="dynamic-headline-phrase">for your 9 AM deadline</span><span class="typed-caret inline-block ml-0.5 text-dark-primary" aria-hidden="true">|</span></span>
+              </h1>
+
+              <p
+                data-component-id="typography-body"
+                data-component-type="typography"
+                data-component-variant="body"
+                data-design-text-token="body-lg"
+                class="font-body text-body-lg text-dark-on-surface-variant max-w-xl text-pretty"
+              >You have somewhere to be. This says which train gets you there, how often each one has not, and where the time went.</p>
+            </div>
+
+            <!-- Wireframe Train Outline -->
+            <div class="w-full pt-gutter-sm">
+              <img
+                src="../../images/train_wireframe_cyan.jpg"
+                alt="Glowing cyan wireframe outline of a passenger train on railway tracks"
+                class="w-full h-auto block select-none pointer-events-none mix-blend-screen [mask-image:radial-gradient(ellipse_92%_90%_at_48%_52%,black_68%,transparent_100%)]"
+              />
+            </div>
+          </div>
+
+          <!-- Right Column: Dark Elevated Assessment Form Card -->
+          <div class="lg:col-span-5 bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg">
+            <form id="deadline-form" action="../gatetime-results/GateTimeResults.html" method="get" class="flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-dark-outline-variant">
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">Plan your arrival</h2>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums">90-DAY HISTORY</span>
+              </div>
+
+              <!-- Leaving from -->
+              <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs w-full">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Leaving from</span>
+                <select id="origin-select" class="w-full px-3 py-2.5 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-body text-body-md focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change">
+                  <option value="LKO" selected>Lucknow Charbagh (LKO)</option>
+                  <option value="LJN">Lucknow Junction (LJN)</option>
+                  <option value="AMV">Aishbagh (AMV)</option>
+                </select>
+              </label>
+
+              <!-- Swap Row + Arriving at -->
+              <div class="flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between">
+                  <label for="dest-select" data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Arriving at</label>
+                  <!-- COMPONENT: button-icon -->
+                  <button
+                    id="swap-stations-btn"
+                    data-component-id="button-icon"
+                    data-component-type="button"
+                    data-component-variant="icon"
+                    type="button"
+                    aria-label="Swap origin and destination"
+                    class="inline-flex items-center justify-center w-8 h-8 bg-dark-surface-container text-dark-on-surface-variant border border-dark-outline-variant rounded transition-colors duration-state-change ease-state-change hover:text-dark-primary hover:border-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+                  >
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">swap_vert</span>
+                  </button>
+                </div>
+                <select id="dest-select" class="w-full px-3 py-2.5 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-body text-body-md focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change">
+                  <option value="NDLS" selected>New Delhi (NDLS)</option>
+                  <option value="DLI">Delhi Junction (DLI)</option>
+                  <option value="NZM">Hazrat Nizamuddin (NZM)</option>
+                  <option value="ANVT">Anand Vihar Terminal (ANVT)</option>
+                  <option value="DEE">Delhi Sarai Rohilla (DEE)</option>
+                </select>
+              </div>
+
+              <!-- Date & Deadline Row -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs w-full">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Arrival Date</span>
+                  <div class="relative flex items-center">
+                    <span class="material-symbols-outlined text-title-md text-dark-on-surface-variant absolute left-3 pointer-events-none" aria-hidden="true">calendar_today</span>
+                    <input
+                      type="date"
+                      value="2026-12-21"
+                      class="w-full pl-10 pr-3 py-2.5 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change"
+                    >
+                  </div>
+                </label>
+
+                <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs w-full">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Be there by (IST)</span>
+                  <div class="relative flex items-center">
+                    <span class="material-symbols-outlined text-title-md text-dark-on-surface-variant absolute left-3 pointer-events-none" aria-hidden="true">schedule</span>
+                    <input
+                      id="deadline-time"
+                      type="time"
+                      value="09:00"
+                      class="w-full pl-10 pr-3 py-2.5 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change"
+                    >
+                  </div>
+                </label>
+              </div>
+
+              <!-- Station to door minutes -->
+              <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs w-full">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Station to door, minutes</span>
+                <input
+                  id="transfer-minutes"
+                  type="number"
+                  min="0"
+                  max="240"
+                  value="45"
+                  class="w-full px-3 py-2.5 bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant rounded-md font-mono text-mono-md tabular-nums focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change"
+                >
+              </label>
+
+              <!-- Primary CTA -->
+              <div class="pt-gutter-sm">
+                <!-- COMPONENT: button-primary -->
+                <button
+                  id="assess-btn"
+                  data-component-id="button-primary"
+                  data-component-type="button"
+                  data-component-variant="primary"
+                  type="submit"
+                  class="w-full shrink-0 inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 bg-dark-primary text-dark-on-primary rounded-md font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary active:bg-dark-primary"
+                >
+                  <span data-design-text-token="label-lg">Assess the trains</span>
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer Methodology Note -->
+    <footer id="methodology" class="border-t border-dark-outline-variant bg-dark-surface-container-lowest/70">
+      <div class="max-w-[1200px] mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant max-w-2xl text-pretty">
+          Risk comes from recorded arrivals on this corridor, not from a forecast of this particular train. A verdict is a frequency, not a promise.
+        </p>
+        <div class="flex items-center gap-gutter-md">
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">LKO · NDLS</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums">GATETIME</span>
+        </div>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    // Typed-text animation for dynamic headline phrase
+    (function () {
+      const phrases = [
+        "for your 9 AM deadline",
+        "before you book a ticket",
+        "backed by real arrivals"
+      ];
+      const el = document.getElementById("dynamic-headline-phrase");
+      if (!el) return;
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduced) return;
+
+      let phraseIndex = 0;
+      let charIndex = phrases[0].length;
+      let isDeleting = true;
+
+      function tick() {
+        const current = phrases[phraseIndex];
+        if (isDeleting) {
+          charIndex--;
+          el.textContent = current.slice(0, charIndex);
+          if (charIndex === 0) {
+            isDeleting = false;
+            phraseIndex = (phraseIndex + 1) % phrases.length;
+            setTimeout(tick, 320);
+          } else {
+            setTimeout(tick, 28);
+          }
+        } else {
+          charIndex++;
+          el.textContent = current.slice(0, charIndex);
+          if (charIndex === current.length) {
+            isDeleting = true;
+            setTimeout(tick, 2400);
+          } else {
+            setTimeout(tick, 48);
+          }
+        }
+      }
+
+      setTimeout(tick, 2200);
+    })();
+
+    // Swap origin/destination
+    (function () {
+      const swapBtn = document.getElementById("swap-stations-btn");
+      const origin = document.getElementById("origin-select");
+      const dest = document.getElementById("dest-select");
+      if (!swapBtn || !origin || !dest) return;
+      swapBtn.addEventListener("click", function () {
+        const originHtml = origin.innerHTML;
+        const originVal = origin.value;
+        origin.innerHTML = dest.innerHTML;
+        origin.value = dest.value;
+        dest.innerHTML = originHtml;
+        dest.value = originVal;
+      });
+    })();
+  </script>
+</body>
+</html>

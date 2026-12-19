@@ -4,8 +4,8 @@
     {
       "name": "gatetime-web",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8099", "--directory", "web"],
-      "port": 8099
+      "runtimeArgs": ["-m", "http.server", "5173", "--directory", "web"],
+      "port": 5173
     }
   ]
 }
