@@ -142,14 +142,6 @@
       "Resource": "*"
     },
     {
-      "Sid": "FrontendHosting",
-      "Effect": "Allow",
-      "Action": [
-        "amplify:*"
-      ],
-      "Resource": "*"
-    },
-    {
       "Sid": "PassRoleToLambdaOnly",
       "Effect": "Allow",
       "Action": "iam:PassRole",

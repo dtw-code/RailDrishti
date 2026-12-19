@@ -126,12 +126,32 @@ def main() -> int:
           and R["trains_found"] >= 10,
           f"{R['trains_found']} trains, recommends "
           f"{R['recommendation']['train_number']}")
-    check("the performance report decomposes a known journey",
-          P["journeys"][0]["totals"]["delay_accumulated_min"] == 210.0
-          and P["journeys"][0]["totals"]["time_recovered_min"] == 21.0
-          and P["journeys"][0]["totals"]["identity_holds"] is True,
-          f"accumulated {P['journeys'][0]['totals']['delay_accumulated_min']}, "
-          f"recovered {P['journeys'][0]['totals']['time_recovered_min']}")
+    # CORRECTED 19 Dec 2026. This read `journeys[0]` — whichever run happened
+    # to be newest — and pinned that run's two numbers. A refresh that added a
+    # collection day moved a different journey into position 0 and the check
+    # went red although the engine, the data and the reference run were all
+    # unchanged. The reference is selected by its DATE now, which is what
+    # identifies it, and skipped with a note once it ages out of the window.
+    REF_DATE = "2026-12-16"
+    ref = next((j for j in P["journeys"] if j["start_date"] == REF_DATE), None)
+    if ref is None:
+        note(f"the {REF_DATE} reference run of {TRAIN} has aged out of the "
+             f"{config.RECENT_DAYS}-day window, so its pinned decomposition "
+             f"is not checked; the identity below still is")
+    else:
+        check(f"the performance report decomposes the {REF_DATE} reference "
+              f"journey",
+              ref["totals"]["delay_accumulated_min"] == 210.0
+              and ref["totals"]["time_recovered_min"] == 21.0
+              and ref["totals"]["identity_holds"] is True,
+              f"accumulated {ref['totals']['delay_accumulated_min']}, "
+              f"recovered {ref['totals']['time_recovered_min']}")
+    # The window-independent half: the accumulation identity must close on
+    # EVERY journey reported, not just on the one with pinned numbers.
+    check("the accumulation identity closes on every journey reported",
+          all(j["totals"]["identity_holds"] is True for j in P["journeys"])
+          and len(P["journeys"]) > 0,
+          f"{len(P['journeys'])} journeys, all identities hold")
     check("the forecast matches every stop to an expected passage hour",
           F["stops_with_forecast"] == F["stops_total"] == 9,
           f"{F['stops_with_forecast']}/{F['stops_total']} stops, "
@@ -440,6 +460,36 @@ def main() -> int:
     check("the retention window is bounded, so cost is bounded",
           f"{config.RECENT_DAYS} collection days" in out,
           f"{config.RECENT_DAYS} days retained")
+
+    # ADDED 19 Dec 2026. A dry run cannot catch a fetch that downloads but
+    # never writes, because the dry run does not fetch — and the only
+    # substantive non-dry assertion here used to be "to fetch: 0", which is
+    # precisely the case where the writing path never executes. The defect
+    # that hid there (`fetch_day` returns a frame; `build_index` writes it)
+    # cost the index one day per run while reporting a fetch.
+    #
+    # So the POST-CONDITION of the last real refresh is asserted instead:
+    # every day it claims to have fetched is a file on disk. This needs no
+    # network and fires whatever day it runs on.
+    log_path = config.DATA / "refresh_log.json"
+    if log_path.exists():
+        last = json.loads(log_path.read_text(encoding="utf-8"))
+        claimed = [a.split()[1] for a in last.get("actions", [])
+                   if a.startswith("fetched ")]
+        absent = [d for d in claimed
+                  if not recent.day_path(dt.date.fromisoformat(d)).exists()]
+        check("every day the last real refresh reported as fetched is on disk",
+              not absent,
+              f"{len(claimed)} claimed, {len(absent)} absent"
+              + (f": {absent}" if absent else ""))
+        have_now = recent.local_days()
+        check("the index is contiguous and within the retention window",
+              len(have_now) <= config.RECENT_DAYS
+              and all((have_now[i + 1] - have_now[i]).days == 1
+                      for i in range(len(have_now) - 1)),
+              f"{len(have_now)} days, {have_now[0]} to {have_now[-1]}")
+    else:
+        note("no refresh has been run, so its post-conditions are not checked")
     log = config.DATA / "refresh_log.json"
     if log.exists():
         entry = json.loads(log.read_text("utf-8"))

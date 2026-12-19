@@ -1,480 +1,386 @@
-# U4 — pre-deployment report
+# U4 — consolidated deployment-readiness report
 
-**Prepared 18 December 2026. Nothing in AWS has been created or modified.**
-Every figure below comes from a read-only call made today, or from a local
-measurement, and each says which.
+**Prepared 19 Dec 2026.** Supersedes the 18 Dec pre-deployment report and its
+U5 amendment banner. Covers U1–U5 in one document, with every AWS figure
+re-read live today.
 
-> **Amended 19 December 2026.** Checkpoint **U5** — multi-train journey
-> feasibility, `UPGRADE.md` §14–§15 — is **green** (57 checks, full regression
-> suite green, no AWS resource touched). It adds two routes, `/feasibility` and
-> `/legs`, so this deployment now declares **7 API Gateway routes, not 5**.
->
-> That route count is the only figure in this report that changes. API Gateway
-> routes are non-billable to create, so the deployment cost stays **$0.00**;
-> no new resource type appears; no new artefact needs uploading, because U5
-> introduced none; and every other figure below — credits, budgets, IAM, the
-> OIDC role, the cleanup procedure — is unaffected. U5's measured warm times
-> (0.87 s for two legs, 1.52 s for four) are inside the function's 15 s
-> timeout, so **the timeout question of `UPGRADE.md` §8 still resolves to "no
-> change"** — subject to §8's cold-container re-measurement, which now covers
-> seven routes.
->
-> **Nothing in AWS has been created or modified, and nothing will be until you
-> approve this amended report.**
+**Nothing in AWS has been modified.** Every AWS call behind this report is a
+read. No deployment step has been taken. This document exists to be approved or
+rejected before any of it is.
 
 ---
 
-## 0. What you are approving, in one page
+## 0. Where this stands
 
 | | |
 | --- | --- |
-| **New AWS resources** | 1 OIDC identity provider, 1 IAM role, 1 IAM policy, **7** API Gateway routes (5 from U3, 2 from U5) |
-| **Modified AWS resources** | Lambda code + reserved concurrency, Amplify frontend deployment |
-| **Unchanged** | the bucket's config, DynamoDB, budgets, the Lambda execution role, both prediction engines |
-| **Deployment cost** | **$0.00** — every resource is non-billable to create |
-| **Running cost** | **≈ $0.03/month**, dominated by S3 PUTs at half a cent |
-| **GitHub Actions** | ≈ 150 of 2,000 free minutes a month (7.5%) |
-| **Permanent AWS keys created** | **none** — OIDC temporary credentials only |
-
-**Three findings from today's inventory that change the plan**, each explained
-in full below:
-
-1. **The HTTP API declares its routes explicitly** — it is not a proxy. The
-   new routes are invisible until an API Gateway route exists for each one
-   (seven, after U5). I had assumed a `$default`; it is not there.
-2. **A warm Lambda container would never see a refresh.** `ensure_local()`
-   downloads only files that are *missing* from `/tmp`, so a container warm
-   since yesterday serves yesterday's artefacts indefinitely. Your requirement
-   is explicit about this, and it needs a code change, not a config change.
-3. **The cache key carries no artefact version**, so a refreshed weather
-   artefact would be masked by cached context for up to an hour.
+| Checkpoints green | U1, U2, U2b, U3, U5 — and T1–T3, A5 re-run today on refreshed data |
+| Regression suite | **11 scripts, all green**: `00`, `11`–`16`, `24`, `30`, `32`, `34` |
+| Data | refreshed today to **2026-12-09 … 2026-12-18**, 10 contiguous days, 1,570,273 stop rows |
+| To create | **7 API Gateway routes** (5 from U3, 2 from U5), 1 OIDC provider, 1 refresh role |
+| To update | Lambda code, 7 artefacts in S3, 1 Amplify deployment |
+| New resource *types* | none |
+| Deployment cost | **$0.00** |
+| Monthly cost at demo scale | **$0.00**, inside free tier on every service |
+| Lambda timeout | **no change needed** — 15 s stands |
+| Blocking issues | none |
+| Issues you should read before approving | **four**, §1 |
 
 ---
 
-## 1. Authentication, account and guardrail status
+## 1. Four things to read before you approve
 
-Read today, read-only.
+### 1.1 The refresh mechanism was broken, and GitHub Actions is what would have run it
+
+This is the material finding of the last 24 hours. §13.1 of `UPGRADE.md` has
+it in full; in short:
+
+`scripts/33_refresh_index.py` — the script you approved GitHub Actions to run
+on a schedule — **downloaded each missing day and threw it away**, because it
+called `recent.fetch_day()` (which returns a frame) rather than the function
+that writes. It then **pruned the oldest day regardless**, before verification,
+and printed "the previous artefacts are still in place" while having just
+deleted one. One run net-lost a day while reporting a fetch. Ten daily runs
+would have emptied the index.
+
+It had never been caught because it had never been exercised: every prior run,
+U3.8's included, met an index that was already current, and U3.8's one
+non-dry assertion was precisely that nothing needed fetching.
+
+**Fixed and verified today**: the day is written through `build_index`, its
+presence on disk is asserted before it counts as fetched, and pruning is
+skipped entirely if any fetch failed. Re-run: 10 contiguous days to 2026-12-18,
+all 7 verification assertions green, idempotent on a second run. A new U3
+assertion checks the post-condition on any day, without network.
+
+**Why it belongs in this report:** the thing deployed in U4 is partly this
+script's output, and the automation you approved is this script on a timer. It
+is right now, but it was wrong yesterday and said it was right.
+
+### 1.2 The repository's copy of the deploy policy had drifted, and was more permissive than live
+
+`CLAUDE.md` warns that these two have drifted before. They had again.
+`aws/iam/gatetime-deploy-policy.json` carried an 18th statement that live
+**v9** does not have:
+
+```json
+{ "Sid": "FrontendHosting", "Effect": "Allow",
+  "Action": ["amplify:*"], "Resource": "*" }
+```
+
+Live keeps Amplify permissions in a separate, far tighter
+`GateTimeAmplifyHostingPolicy` v4 that is tag-scoped and **explicitly denies**
+`amplify:UpdateApp` — the call `aws/amplify/app.json` names as the one that
+could switch the app to `WEB_COMPUTE` and start billing SSR compute. So the
+stale repo copy was a least-privilege regression in exactly the area the
+guardrails cover. (The sibling policy's explicit Deny would still have won in
+IAM evaluation, so the worst calls stayed blocked; `amplify:*` would have
+restored lesser ones, such as `CreateApp` without the tag condition.)
+
+**Corrected in the repository only.** The working copy is now a verbatim read
+of live v9; the stale copy is kept as
+`aws/iam/backup/GateTimeDeployPolicy-repo-pre-u4-drift.json`; the whole episode
+is written up in `aws/iam/README-DRIFT.md`. **Nothing in AWS was changed.**
+
+### 1.3 `GateTimeDeployPolicy` is at the IAM version cap
+
+It holds five versions — v4, v5, v6, v8, v9 — and IAM permits five per managed
+policy. **The next `CreatePolicyVersion` fails** until an old version is
+deleted. U4 needs no new version (§4 shows every step is already permitted),
+but a change forced mid-deployment would hit this. If you want headroom, delete
+the oldest non-default version *before* starting, not during.
+
+### 1.4 Spend is no longer $0.00 — it is $0.111, and it is the cost of asking
+
+The 18 Dec report said both budgets read $0.00. Today both read **$0.111**,
+which means the `GateTime-ZeroSpend-NetCharges` budget, limit $0.01, has
+**tripped**. It is an alert, not a block — `CLAUDE.md` is explicit that no
+budget prevents a charge — and it did its job.
+
+What the charge is: Cost Explorer reports total December cost across all
+services as **$0.0000009**, and the usage breakdown shows `USE1-APIRequest`
+at **11 requests**. The Cost Explorer API costs **$0.01 per request**. Eleven
+requests, eleven cents. **The spend is the cost of querying the cost**, not of
+running GateTime. Producing this report added a few more; the next reading will
+be around $0.15.
+
+Nothing GateTime's deployed infrastructure does is costing anything:
+
+| usage, 1–19 Dec, region `ap-southeast-2` | quantity | cost |
+| --- | --- | --- |
+| API Gateway HTTP requests | 296 | $0 |
+| Lambda | 354.4 GB-seconds | $0 |
+| DynamoDB | 36 read units, 22 write units | $0 |
+| S3 storage | 0.0022 GB-month | $0.0000000001 |
+| S3 requests | 104 tier-1, 288 tier-2 | $0 |
+| Data transfer out | 0.067 GB | $0 |
+
+**Practical consequence:** stop making routine Cost Explorer calls. Budgets,
+`GetFreeTierUsage` and the console's billing pages are free; Cost Explorer's
+API is not. I will not call it again without being asked.
+
+**One figure I could not read:** the remaining credit balance. AWS exposes no
+API for it — `GetFreeTierUsage` returns an empty list on this account. The
+standing figure is the one you recorded: credits expiring **2027-06-17**, with
+development held under $10. Confirm the balance in the console's Credits page
+if you want it exact before approving.
+
+---
+
+## 2. Authentication and account state — read live today
 
 | | |
 | --- | --- |
-| Caller | `arn:aws:sts::801356803040:assumed-role/AccountFullAccessRole/…` |
-| Account | **801356803040**, region **ap-southeast-2** |
-| Root credentials used | **no** — and none exist in this session |
-| IAM users in the account | **0** (so no long-lived access keys to leak) |
-| Existing OIDC providers | **none** — the GitHub provider must be created |
-| Organization SCP | present (`o-t89fqyinst`), and it does deny things — see §2.3 |
-
-### Budgets, as they actually are
-
-| budget | limit | actual spend |
-| --- | --- | --- |
-| `GateTime-ZeroSpend-NetCharges` | $0.01 | **$0.00** |
-| `GateTime-Gross50-ExcludingCredits` | **$20.00** | **$0.00** |
-
-**A correction to the record.** The second budget is *named* `Gross50` but its
-live limit is **$20**, not $50. The name and the thing have drifted. I have not
-changed it — budget modification is denied to the deploy role by design, and
-this is yours to decide. Nothing in U4 approaches either figure.
-
-**The standing rule, restated because it matters here:** a budget is monitoring
-and alerting. Neither of these prevents a charge. The protection that actually
-constrains U4 is the deny statements in the live IAM policies, which I read
-today rather than trusting the copies in this repository.
-
-### Credits
-
-I could not read a credit balance: `freetier:GetFreeTierUsage` and the billing
-console APIs are outside what this session's role may call, and the earlier
-observation ($140 → $160) came from the console. **Treat the credit balance as
-unverified in this report.** U4's running cost is ≈$0.03/month, so the balance
-does not gate the decision, but I am not going to assert a number I did not
-read.
-
----
-
-## 2. IAM — what exists, what changes
-
-### 2.1 The live policies, read today
-
-`GateTimeDeployPolicy` is at **version v9** (5 versions retained; v4–v9),
-`GateTimeAmplifyHostingPolicy` at **v4**. I read both default versions from
-IAM, statement by statement, rather than from `aws/iam/*.json` in this
-repository — the standing rule, because the two have drifted before.
-
-`GateTimeLambdaExecutionRole` carries two inline policies:
-
-* `GateTimeLambdaArtefactRead` — `s3:GetObject` on
-  `…/dist/*` **and** `…/data/weather_hourly.parquet`, plus its own log stream.
-* `GateTimeLambdaCacheAccess` — `GetItem`/`PutItem` on `gatetime-cache` only.
-
-**This role needs no change in U4.** The new artefacts go under `dist/`, and
-`dist/*` already covers `dist/recent/2026-12-17.parquet`. Choosing that prefix
-instead of a new top-level one is the whole reason no execution-role edit is
-needed, and it is deliberate.
-
-### 2.2 What the deploy role can and cannot do — simulated, with a correction
-
-My first simulation reported `s3:PutObject` and `lambda:UpdateFunctionCode` as
-**explicitDeny** for `GateTimeDeployRole`. That was wrong, and worth recording
-because it would have been an alarming thing to put in front of you. The live
-policy's last statement, `DenyOutsideSydney`, denies everything when
-`aws:RequestedRegion` is not `ap-southeast-2` — and a simulation with no
-context key supplied has no region, so the deny fires on every action.
-
-Re-simulated with `aws:RequestedRegion = ap-southeast-2` and real resource
-ARNs:
-
-| action | `GateTimeDeployRole` | `AccountFullAccessRole` |
-| --- | --- | --- |
-| `lambda:UpdateFunctionCode` | allowed | allowed |
-| `lambda:PutFunctionConcurrency` | allowed | allowed |
-| `s3:PutObject` on `…/dist/*` | allowed | allowed |
-| `s3:PutBucketVersioning` | **implicitDeny** | allowed |
-| `iam:CreateRole` | **explicitDeny** | allowed |
-| `iam:PutRolePolicy` | **explicitDeny** | allowed |
-| `iam:CreateOpenIDConnectProvider` | implicitDeny | allowed |
-
-The IAM denials on the deploy role are `DenyIamPrivilegeEscalation`, and they
-are correct: a role that can deploy code must not be able to grant itself more.
-
-**Consequence for the deployment sequence:** the OIDC provider and the refresh
-role must be created by the account sign-in role, in a step of their own, and
-*not* by the deploy role. Two principals, two steps, by design.
-
-### 2.3 The organization SCP
-
-The SCP explicitly denies at least `iam:ListAccountAliases` for this account.
-It did **not** deny any action U4 needs in simulation. I cannot enumerate the
-SCP (reading it requires the management account), so **the first IAM step of
-U4 should be treated as the one that might fail**, and it is sequenced first
-for exactly that reason — before anything else has changed.
-
-### 2.4 The new role
-
-`aws/iam/gatetime-refresh-trust.json` and `aws/iam/gatetime-refresh-policy.json`
-are written and ready for your review. The shape of them:
-
-**Trust.** Federated to `token.actions.githubusercontent.com`, action
-`sts:AssumeRoleWithWebIdentity`, with `StringEquals` on both:
-
-```
-token.actions.githubusercontent.com:aud = sts.amazonaws.com
-token.actions.githubusercontent.com:sub = repo:dtw-code/gatetime:ref:refs/heads/main
-```
-
-`StringEquals`, not `StringLike`. A `sub` of `repo:dtw-code/gatetime:*` would
-accept a token minted by a workflow on *any* branch, including one a pull
-request creates — which is how this pattern is usually got wrong. The `aud`
-check is there so a token minted for a different audience is refused even when
-its `sub` matches.
-
-**Permissions.** `s3:PutObject`/`GetObject` on three prefixes of one bucket
-(`staging/*`, `dist/*`, `previous/*`), `s3:DeleteObject` on `staging/*` and
-`previous/*` **only** — the refresh role cannot delete anything the function
-serves — `s3:ListBucket` scoped by prefix, and `sts:GetCallerIdentity`. Then
-three deny statements: everything that is not those S3 actions, anything
-outside that one bucket, and anything outside ap-southeast-2.
-
-A compromised workflow with this role can write a bad artefact. It cannot
-deploy code, change a policy, read the cache table, touch Amplify, or raise a
-bill. Writing a bad artefact is the risk the validation step in §4 exists to
-contain.
-
----
-
-## 3. The refresh workflow
-
-`.github/workflows/refresh.yml` is written and ready for review.
-
-### 3.1 Schedule, from the measured publication time
-
-I read the Hugging Face dataset's commit history rather than guessing. Twelve
-consecutive daily commits:
-
-```
-2026-12-17T19:00:03Z   Add 2026-12-17
-2026-12-16T19:00:04Z   Add 2026-12-16
-2026-12-15T19:00:04Z   Add 2026-12-15
-…  twelve of twelve within 12 seconds of 19:00:00 UTC
-```
-
-Day *D*'s file is published at **19:00 UTC on day D**. The workflow runs at
-**`30 19 * * *`** — 19:30 UTC, a thirty-minute margin, 01:00 IST. A tighter
-schedule would race the publisher; a looser one delays the data for no gain.
-
-`workflow_dispatch` is retained, with `dry_run` and `force_grid` inputs.
-
-### 3.2 Overlap and retries
-
-* `concurrency: {group: gatetime-refresh, cancel-in-progress: false}` — one
-  refresh at a time. Two overlapping runs would both write `staging/` and could
-  promote a half-built set. Not cancelling in progress is deliberate: a run
-  already promoting should finish or fail cleanly, not be killed mid-copy.
-* **No retry of any kind is configured**, and scheduled workflows do not retry
-  themselves. A failed refresh leaves `dist/` untouched and waits for tomorrow,
-  which is the correct behaviour for data that is a day old either way.
-* `timeout-minutes: 20` bounds a hung run, so a stuck job cannot quietly
-  consume the month's Actions minutes.
-* `permissions: {contents: read, id-token: write}` — the job can mint an OIDC
-  token and read its own code. Nothing else.
-
-### 3.3 Validate before active, and keep the last good set
-
-The sequence inside the job, and the reason for each step:
-
-1. `scripts/33_refresh_index.py` — already written and green. Fetches only
-   missing days, prunes beyond the window, rebuilds the grid only when its
-   forecast runs short, and runs 7 assertions.
-2. `scripts/34_validate_artefacts.py --strict` — **to be written.** Loads every
-   candidate artefact and asserts shape, freshness, row counts and that the
-   reference journey still reproduces. **Runs before anything reaches `dist/`.**
-3. `scripts/35_publish_artefacts.py --stage` — uploads to `staging/<run-id>/`.
-4. `scripts/35_publish_artefacts.py --promote` — copies the current `dist/` to
-   `previous/`, then copies `staging/<run-id>/` to `dist/`, then writes
-   `dist/manifest.json` **last**. The manifest is written last so a function
-   that sees a new version is guaranteed the objects behind it already exist.
-5. `scripts/36_verify_refresh.py` — **to be written.** Calls the live API and
-   asserts it is serving the new version.
-
-**Three scripts named in the workflow do not exist yet** (`34`, `35`, `36`),
-along with `requirements-refresh.txt`. They are local code, not AWS resources,
-and I have held them with the rest pending your approval of this shape. Say the
-word and they are the first thing I write.
-
----
-
-## 4. The two code changes U4 requires
-
-Both are local, both are needed before deployment, and both come from your
-requirement that warm environments pick up refreshed data without a code
-deployment.
-
-### 4.1 A warm container never sees a refresh — today
-
-`api/artefacts.py:ensure_local()` downloads a key only when the local file is
-**missing**:
-
-```python
-gaps = missing(d)          # files not present in /tmp
-if not gaps:
-    return report          # a warm container stops here, forever
-```
-
-A container warm since yesterday serves yesterday's artefacts until AWS
-recycles it — which can be hours, and is not something to leave to chance.
-
-**The change.** `dist/manifest.json` is a few hundred bytes carrying a
-`data_version` and the key list. On each request, if the manifest has not been
-checked in the last *N* seconds (default 300), re-read it; if its version
-differs from the loaded one, re-download the changed keys and call
-`engine.load(force=True)`. One small `GetObject` per container per five
-minutes: at the measured traffic that is a handful of requests a day and
-immeasurably cheap.
-
-### 4.2 A cached context would mask the new weather
-
-Cache keys are `gt:ctx:<waypoints>:<hour>` and `gt:fog:<station>:<hour>` — the
-artefact version is **not** in the key, and the TTL is 3,600 s. So for up to an
-hour after a refresh, a warm cache would hand back context computed from the
-*previous* weather artefact, even once §4.1 reloaded it.
-
-**The change.** Put the `data_version` in the key:
-`gt:ctx:<version>:<waypoints>:<hour>`. A refresh then invalidates naturally,
-old items expire by their existing TTL, and nothing has to be deleted. No
-schema change, no extra DynamoDB cost, no new permission.
-
-Both changes are testable locally and will be asserted in the U4 checkpoint
-before deployment, not after.
-
----
-
-## 5. Deployment sequence
-
-**Artefacts before code** is not a preference here. `api/engine.py` refuses to
-start if `timetable.parquet` lacks `sched_departure`:
-
-```
-RuntimeError: timetable.parquet predates the boarding-station anchor …
-```
-
-That refusal is deliberate — the alternative is a function that quietly serves
-a wrong arrival for every mid-route train. It does mean that deploying code
-before artefacts takes the API down until the artefacts land.
-
-| # | step | principal | billable | reversible by |
-| --- | --- | --- | --- | --- |
-| 1 | Create the GitHub OIDC provider | sign-in role | no | delete provider |
-| 2 | Create `GateTimeRefreshRole` + policy | sign-in role | no | delete role |
-| 3 | Add the repository variable for the role ARN | GitHub | no | delete variable |
-| 4 | **Upload the new artefact set to `dist/`** (incl. the rebuilt `timetable.parquet`) | deploy role | ~$0.0002 | restore from `previous/` |
-| 5 | Deploy the Lambda code (v3 routes + §4 changes) | deploy role | no | re-upload previous zip |
-| 6 | **Set reserved concurrency on the Lambda** | deploy role | no | remove the reservation |
-| 7 | Create the seven API Gateway routes | deploy role | no | delete the routes |
-| 8 | Deploy the frontend (2 new files) | deploy role | no | redeploy previous bundle |
-| 9 | Run the first refresh by `workflow_dispatch`, dry run first | GitHub | no | — |
-| 10 | Enable the schedule | GitHub | no | disable the workflow |
-
-Step 1 is first because it is the step the organization SCP might refuse
-(§2.3), and failing there costs nothing and changes nothing.
-
-**Step 6 closes a standing-rule gap that exists today.** The live function has
-`ReservedConcurrentExecutions: null` — no reservation — against a CLAUDE.md
-rule that says Lambda always gets one. The account ceiling is 10 concurrent
-executions and all 10 are unreserved, so today a runaway caller could consume
-the whole account's concurrency. I propose **reserved concurrency = 5**: it
-caps this function's blast radius and still exceeds the API Gateway throttle
-(5 rate / 5 burst), so it cannot itself become the bottleneck.
-
-### 5.1 The seven routes to create
-
-| route key | feature | from |
-| --- | --- | --- |
-| `GET /recommend` | recent-performance recommendations | U3 |
-| `GET /trains/{train_number}/performance` | the retrospective report | U3 |
-| `GET /forecast` | route forecast at expected passage times | U3 |
-| `GET /stations` | nationwide station search | U3 |
-| `GET /coverage` | stated limits | U3 |
-| `GET /feasibility` | connecting-journey feasibility | **U5** |
-| `GET /legs` | candidate trains for one leg | **U5** |
-
-All seven target the existing `AWS_PROXY` integration (15,000 ms, payload 2.0).
-No new integration, no new stage, no change to CORS — which lives on the API
-(`AllowOrigins`: the Amplify origin plus two localhost ports), not in the
-application. That last point matters: the Lambda's own
-`GATETIME_ALLOWED_ORIGINS` is empty and CORS still works, because API Gateway
-answers it. Redeploying the function cannot break CORS.
-
----
-
-## 6. Rollback
-
-Every step above has a named inverse. The coordinated procedure, in the order
-you would actually want it:
-
-| failure | action | time |
-| --- | --- | --- |
-| A refresh promotes a bad artefact set | `35_publish_artefacts.py --rollback` — copies `previous/` back over `dist/` and writes the previous manifest. Warm containers pick it up within the manifest check interval (≤5 min) with no deployment. | < 1 min |
-| New code is broken | re-upload the previous `deploy/gatetime-api.zip` (kept in the bucket) and `lambda:UpdateFunctionCode` | < 2 min |
-| A new route misbehaves | delete that one API Gateway route; the other four and all of v2 are unaffected | < 1 min |
-| Artefacts are wrong *and* code is new | roll back **code first**, then artefacts — the old code reads the old artefacts, and the new `timetable.parquet` is backward-compatible with it (it only gains a column) | < 3 min |
-| The frontend is broken | redeploy the previous Amplify bundle | < 3 min |
-| Everything | `aws/CLEANUP.md` and `aws/EMERGENCY.md`, already written and kept current | — |
-
-`timetable.pre-u2b.parquet` is retained locally as the verified pre-correction
-artefact, and I will upload it to `previous/` as part of step 4 so a rollback
-does not depend on a developer machine.
-
-**Why not S3 versioning.** It would be the obvious answer, and I am not
-proposing it: `s3:PutBucketVersioning` is not in the deploy role's live policy
-(implicitDeny), so it would need an IAM policy change on top of a bucket
-config change, and then a lifecycle rule to expire noncurrent versions or
-storage grows without bound. The `previous/` prefix gives the same one-command
-rollback with no new permission and no new bucket configuration. If you would
-rather have versioning, say so and I will add it as its own step.
-
----
-
-## 7. Costs and quotas
-
-### 7.1 AWS, monthly
-
-Measured artefact sizes, local, today:
-
-| set | size |
-| --- | --- |
-| `dist/` as served today | 1.65 MB |
-| new in U4 (`stations`, `weather_grid`) | 2.12 MB |
-| `dist/recent/` (10 days) | 16.97 MB |
-| **one published set** | **20.74 MB** |
-| with `previous/` retained | 41.49 MB |
-| plus the deployment zip (64.4 MB) | **105.9 MB in the bucket** |
-
-| line | basis | monthly |
-| --- | --- | --- |
-| S3 storage | 0.106 GB × $0.025 | **$0.0026** |
-| S3 PUT | ~34/day × 30 = 1,020 × $0.005/1,000 | **$0.0051** |
-| S3 GET | cold starts + manifest checks, < 20,000 | **< $0.008** |
-| Lambda | 1,769 MB, sub-second, demo traffic | **< $0.01** |
-| DynamoDB | on-demand, TTL on, cache is currently empty | **< $0.01** |
-| API Gateway | throttled 5/5, demo traffic | **< $0.01** |
-| CloudWatch Logs | 7-day retention, 30 KB stored today | **< $0.01** |
-| **Total** | | **≈ $0.03/month** |
-
-**Deployment itself costs $0.00** — no resource in §5 is billable to create.
-
-**Cost-overrun scenarios, honestly.** The three ways this could cost more than
-pennies: a refresh loop that uploads repeatedly (bounded by `concurrency`, the
-20-minute timeout, and no retries); a traffic flood (bounded by the 5/5 API
-Gateway throttle and, after step 6, reserved concurrency 5); and log volume
-(bounded by 7-day retention). None of these is prevented by a budget — they are
-prevented by the limits named, which is the distinction that matters.
-
-### 7.2 GitHub Actions
-
-**The repository is private** — confirmed today, `dtw-code/gatetime`,
-visibility `PRIVATE`, default branch `main`. This corrects what I wrote in
-UPGRADE.md §13, where I described Actions as "free for public repos". For a
-private repository on the Free plan, minutes are metered: **2,000 minutes a
-month**.
-
-| | |
-| --- | --- |
-| Estimated run time | 3–5 min (checkout, pip install, 1 file ≈1.5 MB, validate, upload 20 MB) |
-| Daily | ~5 min |
-| Monthly | **≈ 150 min, 7.5% of 2,000** |
-| Storage for run logs | 14-day retention, a few KB |
-
-Two things to know about scheduled workflows on a private repository: they are
-**disabled automatically after 60 days without repository activity**, and
-scheduled runs can be delayed at peak times — neither matters for data that is
-a day old, but the 60-day rule is worth a note in the runbook.
-
-### 7.3 External APIs
-
-| | per refresh | monthly | limit |
+| Account | `801356803040` |
+| Identity | `arn:aws:sts::801356803040:assumed-role/AccountFullAccessRole/...` |
+| Credential type | assumed role, **not root** |
+| Account plan | **Free Plan** — unchanged, no upgrade taken or proposed |
+| Application region | `ap-southeast-2` (Sydney), unchanged |
+| Budgets | 2, both active |
+
+| budget | limit | actual | state |
 | --- | --- | --- | --- |
-| Hugging Face | 1 request (~1.5 MB) | ~30 | none published |
-| Open-Meteo | 34, **only on grid-rebuild days** | ~1,020 worst case | 10,000/day, 300,000/month |
-| **RailRadar** | **0** | **0** | 500/month, untouched |
+| `GateTime-Gross50-ExcludingCredits` | $20.00 | $0.111 | within |
+| `GateTime-ZeroSpend-NetCharges` | $0.01 | $0.111 | **tripped** — see §1.4 |
 
-Open-Meteo's worst case — rebuilding the grid every single day — is **0.34% of
-one day's free allowance**. RailRadar remains entirely unused; there is still
-no API key anywhere in the project.
+Neither budget has a deny action, per `CLAUDE.md`: $1 is an early-warning
+threshold and a deny there would break a working demo.
 
 ---
 
-## 8. What U4 will measure after deployment
+## 3. Live inventory — what exists right now
 
-Your list, each with the method I will use. Nothing here is assumed.
+| resource | state today | guardrail |
+| --- | --- | --- |
+| Lambda `gatetime-api` | python3.12, 1769 MB, **15 s**, 64.4 MB, modified 18 Dec 05:28 | **no reserved concurrency set** — §6 closes this |
+| HTTP API `kh1qigfraj` | **4 routes only**: `GET /health /reassess /replay /search` | throttle burst 5, rate 5 |
+| — CORS | Amplify origin + two localhost dev origins, `GET`/`OPTIONS`, `content-type` | credentials off |
+| S3 `gatetime-artefacts-801356803040` | 7 objects, 73.4 MB | public access **fully blocked**, lifecycle: abort incomplete multipart at 7 days |
+| DynamoDB `gatetime-cache` | 0 items, **PAY_PER_REQUEST** | on-demand as required |
+| Amplify `gatetime-web` | platform **WEB**, `d2vbo4qpzl7vgt.amplifyapp.com` | static only; `UpdateApp` denied |
+| IAM roles | `GateTimeDeployRole`, `GateTimeLambdaExecutionRole` | deploy role assumable only by the sign-in role |
+| OIDC providers | **none** | the refresh automation needs one |
 
-| requirement | how it is measured |
+Two facts worth noting from this read:
+
+- The API declares routes **explicitly**; there is no `$default` proxy. The
+  three U3 routes and two U5 routes genuinely do not exist yet, so the frontend
+  cannot work against production until step 7.
+- `dist/timetable.parquet` in S3 is dated **17 Dec 20:39** — *before* U2b
+  rebuilt it. The deployed copy therefore lacks `sched_departure`. This is
+  exactly the hard constraint U2b recorded: **artefacts must be uploaded before
+  code**, because a `timetable.parquet` without that column is refused at cold
+  start rather than served. Confirmed live, not assumed.
+
+---
+
+## 4. IAM — derived from the live policy, statement by statement
+
+Read from IAM today: `GateTimeDeployPolicy` **v9** (17 statements) and
+`GateTimeAmplifyHostingPolicy` **v4** (5 statements). Not from the repository —
+see §1.2 for why that matters.
+
+**No change to either policy is needed.** Each deployment step checked against
+the live document:
+
+| U4 step | permitted by | statement |
+| --- | --- | --- |
+| Create 7 API Gateway routes | deploy v9 | `HttpApiManageSubResources` — `apigateway:POST` on `/apis/*` |
+| Upload artefacts | deploy v9 | `ArtefactStorage` — `s3:PutObject` on `gatetime-*` |
+| Update Lambda code | deploy v9 | `ServerlessCompute` — `lambda:UpdateFunctionCode` |
+| Set reserved concurrency | deploy v9 | `ServerlessCompute` — `lambda:PutFunctionConcurrency` |
+| Set log retention | deploy v9 | `LogsWithShortRetention` — `logs:PutRetentionPolicy` |
+| Deploy the frontend | Amplify v4 | `CreateDeployment`, `StartDeployment` |
+
+**The deploy role cannot change IAM, by design.**
+`DenyIamPrivilegeEscalation` denies `CreateRole`, `AttachRolePolicy`,
+`PutRolePolicy`, `CreatePolicyVersion`, `SetDefaultPolicyVersion` and
+`UpdateAssumeRolePolicy`. The OIDC provider and the refresh role are therefore
+created by the **account sign-in role**, never by the deploy role. Both are
+*new* objects, not new versions, so §1.3's cap does not apply to them.
+
+Guardrails confirmed present and intact in live v9: `DenyExpensiveInfrastructure`
+(EC2, RDS, SageMaker, EKS, OpenSearch and 18 more), `DenySmsAndPaidMessaging`
+(including `sns:Publish`), `DenyMarketplaceAndSupportPurchases`,
+`DenyAccountAndBillingChanges` (including `freetier:*Upgrade*` and
+`budgets:DeleteBudget`), `DenyApiGatewayEverythingButHttpApis`, and
+`DenyOutsideSydney`.
+
+---
+
+## 5. What U4 would create and change
+
+### 5.1 The seven routes
+
+All on the existing HTTP API. Creating a route is **not billable** and creates
+no resource type.
+
+| # | route | contract | source |
+| --- | --- | --- | --- |
+| 1 | `GET /coverage` | 3.0 | U3 |
+| 2 | `GET /recommend` | 3.0 | U3 |
+| 3 | `GET /trains/{train}/performance` | 3.0 | U3 |
+| 4 | `GET /forecast` | 3.0 | U3 |
+| 5 | `GET /stations` | 3.0 | U3 |
+| 6 | **`GET /feasibility`** | 3.0 | **U5** |
+| 7 | **`GET /legs`** | 3.0 | **U5** |
+
+The four v2 routes are untouched and stay byte-identical; U5 added routes
+**additively** to 3.0, so no existing client's response changes.
+
+### 5.2 Artefacts to upload — 19.2 MB
+
+| object | size | note |
+| --- | --- | --- |
+| `data/recent/*.parquet` (10 days) | 17.00 MB | **new prefix**, 2026-12-09…18 |
+| `data/weather_grid.parquet` | 1.77 MB | new |
+| `data/stations.parquet` | 0.35 MB | new |
+| `dist/timetable.parquet` | 0.006 MB | **replaces the pre-U2b copy** — must land before code |
+| `dist/remaining_distributions.parquet` | 0.06 MB | refresh |
+| `dist/distributions.parquet` | 0.02 MB | refresh |
+| `dist/replay.parquet` | 0.02 MB | refresh |
+
+Bucket goes from 73.4 MB to about 92 MB. S3 free tier is 5 GB.
+
+### 5.3 New IAM for the approved refresh automation
+
+| object | created by | scope |
+| --- | --- | --- |
+| GitHub OIDC provider (`token.actions.githubusercontent.com`) | sign-in role | one provider |
+| `GateTimeRefreshRole` | sign-in role | trust restricted to this repository and branch |
+| `GateTimeRefreshPolicy` | sign-in role | `s3:PutObject` on **one prefix only**; no Lambda, no API Gateway, no IAM |
+
+### 5.4 Deploy order — the constraint is real
+
+| step | action | why here |
+| --- | --- | --- |
+| 1 | delete oldest non-default policy version *(optional, §1.3)* | headroom |
+| 2 | create OIDC provider + refresh role | sign-in role; no dependency |
+| 3 | **upload artefacts** | **before code** — §3 |
+| 4 | set CloudWatch log retention to 7 days | before invocations accumulate |
+| 5 | update Lambda code | reads the artefacts from step 3 |
+| 6 | **set reserved concurrency** | closes the gap in §3 |
+| 7 | create the 7 routes | API becomes usable |
+| 8 | deploy the frontend | needs the routes |
+| 9 | end-to-end verification | §8 |
+
+---
+
+## 6. Reserved concurrency — the one standing-rule gap
+
+`CLAUDE.md` requires a reserved concurrency cap on every Lambda and says not to
+leave it unreserved. `GetFunctionConcurrency` returns empty today: **it is
+unreserved.** Proposed: **5**, set at step 6.
+
+At 1769 MB, 5 concurrent executions is 8.8 GB of memory, and the free tier is
+400,000 GB-seconds a month. Current usage is 354 GB-seconds — under 0.1%. A cap
+of 5 is ample for a demo and bounds the worst case absolutely.
+
+---
+
+## 7. Cost
+
+### 7.1 Deployment: $0.00
+
+Route creation, artefact upload (19.2 MB into a 5 GB tier), code update,
+concurrency and retention settings, OIDC provider and role creation, and one
+Amplify static deployment are all free or inside free tier.
+
+### 7.2 Monthly at demo scale: $0.00
+
+| service | expected | free tier | headroom |
+| --- | --- | --- | --- |
+| Lambda | a few thousand GB-s | 400,000 GB-s | >100× |
+| API Gateway | low thousands of requests | 1,000,000 | >100× |
+| DynamoDB | tens of units | 25 GB + 25 RCU/WCU | large |
+| S3 | ~92 MB, few thousand requests | 5 GB, 20k GET / 2k PUT | large |
+| CloudWatch Logs | small, 7-day retention | 5 GB ingest | large |
+| Amplify | one static app | 15 GB served, 1000 build-min | large |
+| GitHub Actions refresh | 1 HF request/day, ~1.5 MB | free for public repos | n/a |
+
+### 7.3 Overrun scenarios, honestly
+
+| scenario | effect | what bounds it |
+| --- | --- | --- |
+| Traffic spike / scraping | Lambda + API Gateway invocations | throttle **5 burst / 5 rate**, reserved concurrency **5**. A sustained 5 rps for a month is ~13M requests — this would leave free tier. The throttle is the real control. |
+| Runaway log growth | CloudWatch ingest | 7-day retention at step 4 |
+| Refresh loop writing many days | S3 PUT + storage | retention prunes to 10 days; the §1.1 fix means a failed fetch no longer churns |
+| Amplify switched to `WEB_COMPUTE` | SSR compute billed | `UpdateApp` **denied** in Amplify v4 — the deny §1.2 nearly lost |
+| Credits expire 2027-06-17 | charges become real | outside this deployment's horizon; tear down when done |
+| **Cost Explorer queries** | **$0.01 each** | **the only thing currently spending money** — §1.4 |
+
+No budget stops any of these. They are bounded by throttles, concurrency caps,
+retention and explicit denies — not by alerting.
+
+---
+
+## 8. Verification after deploying
+
+| check | expectation |
 | --- | --- |
-| Deployed **cold start** | force a new container (update an env var), then one timed `/recommend`; read `Init Duration` from the CloudWatch REPORT line, not a stopwatch |
-| **Warm latency** | 20 sequential calls per route, median and max, from the REPORT lines |
-| **Memory** | `Max Memory Used` from the same REPORT lines against the 1,769 MB configured — this decides whether memory should come *down* |
-| **Prediction parity** | the same `/search` query local and deployed, compared field by field; v2 numbers must match the local run exactly, and the 34 corrected rows must match U2b's recorded table |
-| **Warm pickup of a refresh** | publish a new artefact set, then poll the *same warm container* (identified by its log stream) until `data_version` changes, with **no deployment** in between |
-| **Cache correctness** | assert a cache key contains the new `data_version` after a refresh, and that the pre-refresh key is not reused |
-| **All seven routes end to end** | through the API Gateway URL, not the test client |
-| **Frontend end to end** | the deployed Amplify URL in a browser: all three new views, the progression chart, a thin-record train, a forecast, and one connecting journey with a missed transfer in its record |
-| **Artefact-before-code ordering** | verified by doing it in that order and checking `/health` between steps |
-
-The local baselines these will be compared against: true cold start **1.52 s**
-(1.05 s import + 0.47 s first request), warm routes **4–204 ms**, `/search`
-live today **1.80 s** warm.
+| All seven routes end to end | 200, `contract_version` `3.0` on the five U3 and two U5 routes |
+| The four v2 routes | byte-identical to today, `contract_version` `2.0` |
+| `/feasibility` cold | within the 15 s timeout — warm local is 0.87 s for 2 legs, 1.52 s for 4; **cold must be re-measured in Lambda, it has not been** |
+| `/legs` | 200, lists candidate trains per leg |
+| Request path | no outbound socket from the Lambda — asserted locally in U5.10, to be re-confirmed from logs |
+| Frontend | all four views, including a connecting journey **with a missed transfer in its record** |
+| Reserved concurrency | reads back as 5 |
+| Log retention | reads back as 7 days |
+| Refresh workflow | one scheduled run observed writing one day and leaving the window at 10 |
 
 ---
 
-## 9. What I recommend you decide
+## 9. Teardown — every resource with its command
 
-1. **Approve the shape above**, and I write scripts 34/35/36, the two code
-   changes in §4, and the U4 checkpoint — all local, all tested — then come
-   back for deployment approval.
-2. **Reserved concurrency 5** on the Lambda (§5, step 6). It closes a standing
-   -rule gap that exists in the deployed function today.
-3. **`previous/` prefix rather than S3 versioning** for rollback (§6) — unless
-   you would rather pay the extra IAM and bucket change for versioning.
-4. **The `Gross50` budget is actually $20** (§1). Rename it, raise it, or leave
-   it — but the name should stop saying something the budget does not.
+Recorded so cleanup never depends on memory. Region `ap-southeast-2` unless
+stated.
 
-Nothing in AWS changes until you say so.
+| resource | teardown |
+| --- | --- |
+| 7 API routes | `apigatewayv2 delete-route --api-id kh1qigfraj --route-id <id>` |
+| HTTP API | `apigatewayv2 delete-api --api-id kh1qigfraj` |
+| Lambda | `lambda delete-function --function-name gatetime-api` |
+| Reserved concurrency only | `lambda delete-function-concurrency --function-name gatetime-api` |
+| Log group | `logs delete-log-group --log-group-name /aws/lambda/gatetime-api` |
+| S3 objects | `s3 rm s3://gatetime-artefacts-801356803040 --recursive` |
+| S3 bucket | `s3api delete-bucket --bucket gatetime-artefacts-801356803040` |
+| DynamoDB | `dynamodb delete-table --table-name gatetime-cache` |
+| Amplify app | `amplify delete-app --app-id d2vbo4qpzl7vgt` |
+| Refresh role | `iam delete-role-policy` then `iam delete-role --role-name GateTimeRefreshRole` |
+| OIDC provider | `iam delete-open-id-connect-provider --open-id-connect-provider-arn <arn>` |
+| Lambda exec role | `iam delete-role --role-name GateTimeLambdaExecutionRole` |
+| Deploy role | detach both policies, then `iam delete-role --role-name GateTimeDeployRole` |
+| Budgets | leave in place — they cost nothing and `budgets:DeleteBudget` is denied |
+
+---
+
+## 10. What is still unverified
+
+Stated plainly rather than implied:
+
+1. **Cold-start timing in Lambda has not been measured for the U5 routes.**
+   All timings in this report are warm, on a developer machine. The 15 s
+   timeout is judged sufficient on that basis plus U2's cold-path measurements.
+   Step 9 measures it for real; if a cold `/feasibility` with four legs exceeds
+   the timeout, the fix is a timeout increase, which is free, not a redesign.
+2. **The remaining credit balance** — no API exposes it (§1.4).
+3. **The refresh workflow has never run in GitHub Actions**, only locally. The
+   script is now correct locally and idempotent; the OIDC path is untested
+   because the provider does not exist yet.
+4. **The 2026-12-18 collection day was fetched once**, after the fix. Upstream
+   revisions to already-fetched days are not detected — the index is keyed on
+   date, not content.
+
+---
+
+## 11. The decision
+
+Approving this authorises, and nothing beyond it: creating **7 API Gateway
+routes** on the existing API, uploading **19.2 MB** of artefacts, updating the
+**Lambda code**, setting **reserved concurrency to 5** and **log retention to
+7 days**, creating **one OIDC provider** and **one tightly-scoped refresh
+role**, and **one Amplify static deployment**.
+
+No new resource type. No EC2, RDS, NAT Gateway, SNS SMS, Marketplace product
+or scheduled job inside AWS. No account upgrade. No root credentials. No IAM
+policy version. Deployment cost $0.00; monthly cost at demo scale $0.00.

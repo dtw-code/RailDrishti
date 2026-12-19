@@ -1106,7 +1106,12 @@ there** rather than carry 1.52 s over.
 
 ## 13. The daily refresh — mechanism built, location still yours to choose
 
-`scripts/33_refresh_index.py` is the mechanism, and it is finished: asks
+> **Correction, 19 Dec 2026.** The paragraph below called this mechanism
+> "finished". It was not. The first time it was ever asked to actually fetch a
+> day, it failed — and failed destructively. See
+> §13.1, which replaces the claim. It is now fixed and verified.
+
+`scripts/33_refresh_index.py` is the mechanism: it asks
 upstream which collection days exist, downloads **only** the days it is missing,
 prunes beyond the retention window, rebuilds the weather grid **only** when its
 forecast no longer reaches 3 days forward, and verifies the result with 7
@@ -1138,6 +1143,91 @@ This is the decision to settle before U4, because U4's deploy order depends on
 it — and on one hard constraint U2b created: **artefacts must be uploaded
 before code**, since a `timetable.parquet` without `sched_departure` is refused
 at cold start rather than served.
+
+---
+
+### 13.1 The refresh was broken, and the way it broke matters (19 Dec 2026)
+
+Option **B** was approved. Before handing this script to a daily schedule, it
+was run for real — and it had never actually fetched anything before, because
+every previous run, U3.8 included, met an index that was already up to date.
+
+On 19 Dec upstream had published `2026-12-18`, so for the first time there was
+a day to fetch. The run reported `1 fetched · 1 pruned` and then **failed its
+own verification**:
+
+```
+[FAIL] the window is the retention length — 9 days
+[FAIL] the newest local day matches upstream — 2026-12-17
+refresh FAILED — the previous artefacts are still in place
+```
+
+Three separate defects, in increasing order of seriousness.
+
+**1. The fetch wrote nothing.** The loop called `recent.fetch_day(day)`.
+That function downloads the file into the Hugging Face cache and **returns a
+DataFrame**; writing it into `data/recent/` is `build_index`'s job
+(`df.to_parquet(p, index=False)`). So the day was downloaded, counted, reported
+as `fetched 2026-12-18` — and discarded.
+
+**2. The prune ran anyway, before verification.** `2026-12-08` was deleted
+whether or not the fetch had landed. Net effect of one run: **the index lost a
+day while reporting that it had gained one.** On the daily schedule this script
+was about to be given, the window would have drained from ten days to nothing
+in ten runs, each run reporting a fetch.
+
+**3. The failure message was false.** "the previous artefacts are still in
+place" was printed by a run that had just deleted one of them. That is the
+sentence that would have kept a shrinking index out of notice in a scheduled
+job's log.
+
+**Why no assertion caught it.** U3.8 exercised the script in `--dry-run`, and
+its one substantive non-dry assertion was that there was nothing to fetch. The
+only condition under which the defect fires is the condition that assertion
+asserted never happens. This is the same shape of mistake as the two other
+assertions corrected today (§15.1) — an assertion that described the data
+instead of the behaviour — and here it concealed a real, destructive bug for a
+day.
+
+**The fix, in three parts.**
+
+| part | change |
+| --- | --- |
+| write the day | the loop calls `recent.build_index(days=[day])`, the function that owns writing |
+| prove it landed | `day_path(day).exists()` is asserted **before** the day is counted as fetched; a fetch that writes nothing can never again report a fetch |
+| prune only after | pruning is skipped entirely if any fetch failed, so a failed run leaves a stale-but-complete window rather than a fresh-but-short one |
+
+The failure message now reports the index's actual length instead of a claim
+about it.
+
+**Verified after the fix.**
+
+```
+locally: 9 collection days, 2026-12-09 to 2026-12-17
+upstream: 68 days, newest 2026-12-18
+to fetch: 1 (2026-12-18) · to prune: 0
+[PASS] the window is the retention length — 10 days
+[PASS] the window is contiguous — 2026-12-09 to 2026-12-18
+[PASS] the newest local day matches upstream — 2026-12-18
+[PASS] every expected column is present — 1,570,273 stop rows
+[PASS] completed journeys are present and a minority is excluded
+         — 75,286 completed of 81,590 runs
+refresh OK   ·   1 fetched · 0 pruned · grid unchanged · 6.8 s
+```
+
+Run again immediately: `0 fetched · 0 pruned`, still OK — so it is idempotent
+on a current index, which is what a daily schedule will meet on most days.
+
+**A regression assertion that does not depend on the calendar.** U3 now checks
+the *post-condition* of the last real refresh, read from
+`data/refresh_log.json`: every day it claimed to have fetched is a file on
+disk, and the window is contiguous and within retention. This needs no network,
+fires on any day, and is red for exactly the defect above.
+
+The index shrank to nine days for the duration of the broken run. No artefact
+was lost: a copy of all eleven files was taken before the first apply, because
+the prune is destructive, and the missing day was re-fetched from upstream in
+any case. **Nothing in AWS was touched.**
 
 ---
 
@@ -1560,3 +1650,32 @@ Two more API Gateway routes — **seven, not five**. Non-billable to create, no
 new resource type, no new artefact to upload, deployment cost still **$0.00**.
 `U4_PREDEPLOY.md` is amended at its §0 and §3 and re-presented for approval
 before anything is deployed.
+
+---
+
+### 15.1 Three assertions that described the data instead of the behaviour
+
+The refresh of 19 Dec added one collection day and dropped another. The engines
+did not change, the arithmetic did not change, and three assertions went red
+anyway. All three were pinned to a particular window rather than to a rule, and
+all three are now written against the rule. Recorded together because the
+pattern, not any one of them, is the lesson — and because in the first case the
+pinning actively hid the destructive bug in §13.1.
+
+| where | was | is |
+| --- | --- | --- |
+| **U3.8** refresh | `"to fetch: 0"` — asserted the index happened to be current, so the writing path was never exercised | the post-condition of the last real refresh: every day it reported as fetched is on disk, window contiguous and within retention |
+| **U3.1** performance | `journeys[0]` — whichever run was newest, with that run's two numbers pinned | the reference run selected by its **date** (`2026-12-16`, still 210 / 21), plus the accumulation identity asserted on **every** journey |
+| **U5.1** worked case | `85 / 153 / 246` and `7 of 10` — the figures of the 2026-12-08..17 window | the engine's own min/median/max and made-count compared against the **independently computed** list from raw stop rows, plus one journey (`2026-12-12`, 85 min, a miss) pinned by date |
+
+In each case a genuine assertion was available and was not much harder to
+write. The engine's summary statistics checked against arithmetic done
+separately from the raw rows is a *stronger* test than three hardcoded numbers:
+it fails if either side is wrong, on any window, instead of failing whenever
+the window moves.
+
+The numbers themselves, on the 2026-12-09..18 window, for the record:
+`12419` → `12561` at Kanpur, scheduled transfer 129 min, observed
+**min 85 / median 155.5 / max 246**, made on **8 of 10** journeys at a 120 min
+buffer. The previous window's 7 of 10 was not wrong; it was a different ten
+days.

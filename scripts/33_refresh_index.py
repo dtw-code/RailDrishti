@@ -89,16 +89,47 @@ def main() -> int:
           + (f" ({', '.join(str(d) for d in missing)})" if missing else "")
           + f" · to prune: {len(stale)}")
 
+    # DEFECT FIXED 19 Dec 2026, found by the first real (non-dry) run.
+    #
+    # This loop called `recent.fetch_day(day)` and counted the day as fetched.
+    # `fetch_day` DOWNLOADS and RETURNS a frame; writing it into the index is
+    # `build_index`'s job. So the file landed in the Hugging Face cache, never
+    # in `data/recent/`, and the run reported "fetched 2026-12-18" for a day
+    # the index did not gain. The prune below then removed the oldest day, so
+    # every run net-LOST a day while claiming to have added one. On the daily
+    # schedule this was about to be given, the index would have drained from
+    # ten days to nothing in ten runs.
+    #
+    # Two changes, not one:
+    #   - write the day, through `build_index`, which is the function that
+    #     owns writing;
+    #   - assert the file is on disk before calling it fetched, so a fetch
+    #     that writes nothing can never again be reported as a fetch.
     fetched = 0
     for day in missing:
         if DRY:
             actions.append(f"would fetch {day}")
             continue
-        recent.fetch_day(day)
+        recent.build_index(days=[day])
+        path = recent.day_path(day)
+        if not path.exists():
+            actions.append(f"FETCH DID NOT LAND: {day} is not in the index")
+            check("every day reported as fetched is on disk", False,
+                  f"{path} is absent after fetching {day}")
+            break
         fetched += 1
-        actions.append(f"fetched {day}")
+        actions.append(f"fetched {day} ({path.stat().st_size / 1e6:.1f} MB)")
 
+    # Pruning happens only once the fetches have LANDED. It used to run
+    # regardless, which is why the failure above shrank the index and why the
+    # script's own "the previous artefacts are still in place" was untrue. A
+    # refresh that cannot fetch must leave a stale-but-complete index, which
+    # is strictly better than a fresh-but-short one.
     pruned = 0
+    if not ok and not DRY:
+        actions.append("prune skipped: a fetch did not land, so the existing "
+                       "window is left whole rather than shortened")
+        stale = []
     for day in stale:
         path = recent.day_path(day)
         if DRY:
@@ -216,8 +247,15 @@ def main() -> int:
 
     print(f"\n  {fetched} fetched · {pruned} pruned · grid "
           f"{'rebuilt' if grid_rebuilt else 'unchanged'} · {took:.1f} s")
-    print("\n" + ("refresh OK" if ok else "refresh FAILED — the previous "
-                  "artefacts are still in place"))
+    # The failure message says what is actually true of the artefacts now.
+    # Claiming "the previous artefacts are still in place" while having
+    # already pruned one is how a shrinking index goes unnoticed in a
+    # scheduled job's log.
+    print("\n" + ("refresh OK" if ok else
+                  f"refresh FAILED — the index holds "
+                  f"{len(recent.local_days())} collection days"
+                  + (" and nothing was pruned" if not pruned else
+                     f" and {pruned} day(s) were pruned")))
     return 0 if ok else 1
 
 

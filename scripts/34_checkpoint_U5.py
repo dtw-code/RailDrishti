@@ -48,7 +48,7 @@ for _stream in (sys.stdout, sys.stderr):
 import pandas as pd
 from fastapi.testclient import TestClient
 
-from gatetime import connect, recent, wxgrid
+from gatetime import config, connect, recent, wxgrid
 
 import api.main as apimain
 from api import v3
@@ -274,17 +274,53 @@ def u5_1() -> None:
 
     check("the engine's transfers equal the raw-timestamp arithmetic",
           hand == engine, f"{len(engine)} journeys, independently computed")
+    # The timetable, not the window: if the scheduled wait at Kanpur changes,
+    # that is a real change and should fail.
     check("the scheduled transfer at CNB is the timetable's 129 minutes",
           conn["scheduled_transfer_min"] == 129.0,
           str(conn["scheduled_transfer_min"]))
-    check("observed min / median / max are 85 / 153 / 246 minutes",
+
+    # CORRECTED 19 Dec 2026, by the first refresh after this checkpoint was
+    # written. These were pinned to 85 / 153 / 246 and "7 of 10", which were
+    # the figures for the 2026-12-08..17 window. One collection day arrives,
+    # the oldest leaves, and the numbers move although the engine and the
+    # arithmetic are both unchanged — the same defect this project has now
+    # found three times in assertions that describe the data rather than the
+    # behaviour (U3.8's "to fetch: 0", U3.1's `journeys[0]`, and this).
+    #
+    # The engine's summary statistics are compared against the SAME
+    # independently computed list instead. That is not circular: `hand` comes
+    # from the raw stop rows and the engine's `observed` block from its own
+    # reconstruction, so they agree only if both are right.
+    import statistics
+    want_min, want_max = min(hand), max(hand)
+    want_med = round(float(statistics.median(hand)), 1)
+    check("the engine's min / median / max match the independent arithmetic",
           (o["min_transfer_min"], o["median_transfer_min"],
-           o["max_transfer_min"]) == (85.0, 153.0, 246.0),
+           o["max_transfer_min"]) == (want_min, want_med, want_max),
           f"{o['min_transfer_min']} / {o['median_transfer_min']} / "
-          f"{o['max_transfer_min']}")
-    check("at a 120-minute buffer the connection is made on 7 of 10",
-          conn["observed_success_rate"] == "7 of 10",
+          f"{o['max_transfer_min']} over {len(hand)} journeys")
+    want_made = sum(1 for t in hand if t >= 120)
+    check(f"at a 120-minute buffer the count matches the arithmetic",
+          conn["observed_success_rate"] == f"{want_made} of {len(hand)}",
           conn["observed_success_rate"])
+
+    # One journey pinned by DATE, as the documented reference. 2026-12-12 is
+    # the day the incoming train was 71 minutes late and the transfer fell to
+    # 85 minutes — the worked case's clearest miss. Selected by its date, not
+    # by its position, and skipped with a note once it ages out.
+    REF = "2026-12-12"
+    ref = next((t for t in conn["transfers"] if t["anchor_date"] == REF), None)
+    if ref is None:
+        note(f"the {REF} reference journey has aged out of the "
+             f"{config.RECENT_DAYS}-day window, so its pinned transfer is not "
+             f"checked; the arithmetic agreement above still is")
+    else:
+        check(f"the {REF} reference journey is still 85 minutes and a miss",
+              ref["actual_transfer_min"] == 85.0 and ref["made"] is False
+              and "71 min late" in (ref["reason"] or ""),
+              f"{ref['actual_transfer_min']} min, "
+              f"{'made' if ref['made'] else 'missed'}")
     check("every journey was reconstructable, so none is excluded",
           out["overall"]["journeys_unreconstructable"] == 0
           and out["overall"]["journeys_reconstructed"] == 10)
@@ -838,7 +874,6 @@ def main() -> int:
                u5_11):
         fn()
 
-    from gatetime import config
     (config.DATA / "u5_report.json").write_text(
         json.dumps({**report, "notes": notes, "passed": ok},
                    indent=2, default=str), encoding="utf-8")
