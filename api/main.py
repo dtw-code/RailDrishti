@@ -37,6 +37,35 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# U6 Finding B. A warm container used to serve whatever it hydrated at cold
+# start until Lambda recycled it, because nothing on the request path ever
+# asked S3 whether the dataset had moved. This middleware is that question,
+# and it is cheap by construction:
+#
+#   - it is TTL-gated inside `artefacts.check_and_refresh`, so at most one
+#     small S3 GET per container per GATETIME_VERSION_CHECK_SECONDS (300);
+#   - between checks it does nothing at all, not even a clock comparison the
+#     route can feel;
+#   - it never raises. A refresh that fails for any reason leaves the previous
+#     validated dataset serving, which is the whole design.
+#
+# `/health` is excluded deliberately: contract v2 requires it to answer without
+# loading the engines or touching the network, and a version check is network.
+_NO_REFRESH_PATHS = {"/health", "/docs", "/openapi.json", "/redoc"}
+
+
+@app.middleware("http")
+async def _artefact_freshness(request, call_next):
+    if (request.method == "GET"
+            and request.url.path not in _NO_REFRESH_PATHS):
+        try:
+            engine.refresh_if_stale()
+        except Exception:                                  # noqa: BLE001
+            # Serving yesterday's validated data beats failing the request.
+            pass
+    return await call_next(request)
+
+
 # One process-wide STORE, shared across warm invocations, plus a per-request
 # view of it. A4 made both changes at once because they are the same change:
 # the store is shared (that is the point of a warm container) while the

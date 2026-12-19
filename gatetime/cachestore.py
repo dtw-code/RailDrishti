@@ -101,7 +101,7 @@ class _Counters:
         self.fetches = 0
 
     def get(self, key: str):
-        value = self._store.read(key)
+        value = self._store.read(scoped(key))
         if value is None:
             self.misses += 1
         else:
@@ -109,7 +109,7 @@ class _Counters:
         return value
 
     def put(self, key: str, value: Any) -> None:
-        self._store.write(key, value)
+        self._store.write(scoped(key), value)
 
     def get_or_fetch(self, key: str, fetch: Callable[[], Any]) -> Any:
         hit = self.get(key)
@@ -128,6 +128,53 @@ class _Counters:
         # wrote, so a pure hit reports 0. See PLAN.md, contract v2.
         return {"hits": self.hits, "misses": self.misses,
                 "fetches": self.fetches, "keys": self._store.size()}
+
+
+# U6: the artefact version a cached value was computed from.
+#
+# A refreshed dataset makes every cached DERIVED value wrong, and nothing in a
+# TTL notices: a route context cached at 09:00 under yesterday's index is still
+# "fresh" at 09:04 under today's. So the version is part of the key, and a
+# refresh orphans the old entries instead of serving them. They expire on their
+# own TTL; nothing has to delete them.
+#
+# KIND_TRIP is deliberately NOT scoped. A saved journey is the user's own
+# record, not a derived value, and versioning it would make a refresh look like
+# deletion -- which this module already refuses to do with TTLs, for the same
+# reason.
+VERSIONED_KINDS = {KIND_CONTEXT, KIND_FOG, KIND_BOARD, KIND_RAILRADAR}
+
+
+def data_version() -> str:
+    """The artefact version this process is serving, or "0" if unknown.
+
+    Read lazily and tolerantly: the cache must not acquire a hard dependency on
+    the artefact layer, and a version that cannot be read is simply an
+    unversioned scope rather than an error.
+    """
+    try:
+        from api import artefacts
+        return artefacts.local_version() or "0"
+    except Exception:                                      # noqa: BLE001
+        return "0"
+
+
+def scoped(key: str, version: str | None = None) -> str:
+    """Insert the artefact version after the kind, for kinds that derive from data.
+
+    "gt:ctx:LKO:9" -> "gt:ctx:d<version>:LKO:9"
+
+    The version goes AFTER the kind so `kind_of` still reads the kind from
+    position 1 and `ttl_for` keeps working unchanged -- the TTL table is keyed
+    on kind and must not have to learn about versions.
+    """
+    kind = kind_of(key)
+    if kind not in VERSIONED_KINDS:
+        return key
+    v = data_version() if version is None else version
+    parts = key.split(":", 2)
+    rest = f":{parts[2]}" if len(parts) > 2 else ""
+    return f"{KEY_PREFIX}:{kind}:d{v}{rest}"
 
 
 class CacheStore:

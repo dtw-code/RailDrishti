@@ -143,7 +143,38 @@ def load(force: bool = False) -> dict:
     _state.clear()
     _state.update(_load_precomputed() if mode == "precomputed"
                   else _load_history())
+    # The artefact version this state was built from. U6 Finding B: without
+    # this, a warm container could not tell that the dataset underneath it had
+    # moved, and `_state` would serve a cold start's artefacts for the life of
+    # the container.
+    _state["artefact_version"] = artefacts.local_version(DATA_DIR)
     return _state
+
+
+def artefact_version() -> str | None:
+    """The artefact version the loaded engines were built from."""
+    return _state.get("artefact_version")
+
+
+def refresh_if_stale(force: bool = False) -> dict:
+    """Poll for a new artefact version and REBUILD the engines if one activated.
+
+    This is the whole of Finding B's fix on the serving side, and the ordering
+    is the point: `check_and_refresh` validates a staged copy and swaps the
+    directory, and only then is `_state` discarded. If the refresh fails, the
+    previous artefacts are untouched and the engines are never reloaded, so a
+    bad upstream day cannot take the API down -- it just leaves it serving
+    yesterday.
+
+    Returns the refresh report with `engines_reloaded` added.
+    """
+    report = artefacts.check_and_refresh(DATA_DIR, force=force)
+    report["engines_reloaded"] = False
+    if report.get("refreshed"):
+        load(force=True)
+        report["engines_reloaded"] = True
+        report["artefact_version"] = artefact_version()
+    return report
 
 
 def ready() -> bool:

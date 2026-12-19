@@ -229,6 +229,36 @@ def main() -> int:
               m.n > 0 and m.n_unlocated < m.n,
               f"{m.n:,} codes, {m.n_unlocated:,} without coordinates")
 
+    # --- the manifest: what the serving path is allowed to read -----------
+    #
+    # Written ONLY when every verification above passed. The manifest is what a
+    # warm Lambda polls (U6, Finding B), so publishing one for a dataset that
+    # failed its checks would hand production exactly the bad day the checks
+    # just caught. A failed refresh therefore leaves the PREVIOUS manifest in
+    # place, and warm containers stay on the dataset it describes.
+    manifest_version = None
+    if not DRY:
+        if ok:
+            from api import artefacts as art
+            m = art.build_manifest(config.DATA)
+            art.write_manifest(config.DATA, m)
+            manifest_version = m["version"]
+            actions.append(f"manifest written: version {manifest_version}, "
+                           f"{m['artefact_count']} artefacts, "
+                           f"{m['total_bytes'] / 1e6:.1f} MB")
+            print(f"  manifest: version {manifest_version} over "
+                  f"{m['artefact_count']} artefacts")
+        else:
+            prior = None
+            try:
+                from api import artefacts as art
+                prior = art.local_version(config.DATA)
+            except Exception:                              # noqa: BLE001
+                pass
+            actions.append("manifest NOT written: verification failed, so the "
+                           f"previous version ({prior}) stays published")
+            print(f"  manifest: left at {prior} — this dataset did not pass")
+
     took = time.perf_counter() - started
     report = {
         "ran_at": dt.datetime.now().isoformat(timespec="seconds"),
@@ -236,6 +266,7 @@ def main() -> int:
         "days_fetched": fetched, "days_pruned": pruned,
         "new_station_codes": new_codes,
         "grid_rebuilt": grid_rebuilt,
+        "manifest_version": manifest_version,
         "upstream_newest": str(available[-1]),
         "actions": actions,
         "seconds": round(took, 1),

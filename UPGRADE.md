@@ -1679,3 +1679,152 @@ The numbers themselves, on the 2026-12-09..18 window, for the record:
 **min 85 / median 155.5 / max 246**, made on **8 of 10** journeys at a 120 min
 buffer. The previous window's 7 of 10 was not wrong; it was a different ten
 days.
+
+---
+
+## 16. U6 — the artefact manifest and the refresh lifecycle (19 Dec 2026)
+
+U4 was stopped twice. §13.1 was the build side; this is the serving side, and
+it is the repair for the two findings that a pre-flight simulation of the
+Lambda's artefact directory turned up before anything was deployed.
+
+### 16.1 What was actually wrong
+
+**Finding A — five of the seven routes would have returned 500.**
+`api/artefacts.py` declared a `SERVING` map of five keys, all v2. The U-series
+artefacts were never added: `stations.parquet`, `weather_grid.parquet`, and the
+ten dated files of `data/recent/`. `ensure_local` downloads only keys in that
+map, so uploading 19 MB to S3 — the step §11 authorised — would not have made
+them reachable. Simulated with exactly the declared set:
+
+```
+v2 /health 200 · v2 /search 200 · v2 /replay 200
+v3 /coverage 500 · v3 /stations 500 · v3 /recommend 500
+U5 /legs 500 · U5 /feasibility 500
+```
+
+all five raising `FileNotFoundError: stations.parquet is absent` — whose own
+message reads *"the serving path never builds it"*. It expected delivery;
+nothing delivered.
+
+This was not an oversight against the plan. §2 of this document said artefacts
+"are new `SERVING` entries", and that instruction is what produced the defect:
+a flat key→filename map cannot express a prefix of ten dated files whose
+membership changes at every prune.
+
+**Finding B — a refresh could never reach a warm container.** Two independent
+layers, both verified: `ensure_local` downloaded only what was *missing*, with
+no ETag, version-id or mtime comparison anywhere in the serving path; and
+`engine.load` cached parsed state and returned it unless forced. A warm
+container served its cold-start artefacts until Lambda recycled it. Correct for
+A2's static artefacts; invalidated the day a daily refresh existed.
+
+### 16.2 The manifest
+
+One JSON object in S3 names every artefact the serving path may read, with its
+size and SHA-256, and carries a `version` derived from those hashes.
+
+| property | why |
+| --- | --- |
+| **content-derived version** | two builds of identical bytes give the same version, so a rebuild that changed nothing invalidates neither a warm container nor a cache key |
+| **every day named individually** | a pruned collection day changes the manifest; a prefix listing alone would not show it |
+| **one poll, not one per file** | a freshness check is one ~4 KB GET, whatever the artefact count |
+| **the archive stays out** | `corridor_stops.parquet` is the 7 MB history A1 deliberately kept off the request path, and U6.1 asserts it is absent |
+
+Live: version `f8b8e083275e2843`, **17 artefacts, 20.8 MB**.
+
+### 16.3 Stage, validate, activate
+
+A refresh never touches the live directory until every check has passed.
+Artefacts are downloaded into a staging directory — carrying over by hash
+anything already held, so a one-day refresh moves one file and not nineteen
+megabytes — validated there, and activated by a directory swap.
+
+Six validation checks, each with the failure it exists for:
+
+| check | the failure it catches |
+| --- | --- |
+| size and SHA-256 of every artefact | a truncated or short-read download |
+| the manifest's version matches its contents | a hand-edited manifest, or one whose publisher hashed something else |
+| the v2 five load, and the timetable carries `sched_departure` | the U2b column whose absence is refused at cold start |
+| the recent index is contiguous and within retention | a gap, which is a wrong feasibility verdict rather than a crash |
+| completed journeys present **and** a minority excluded | the leak-free filter broken in either direction |
+| the station master covers the index | an unusable master |
+
+**A failed refresh is a no-op.** Staging is discarded, the previous dataset
+keeps serving, and the engines are never reloaded. Asserted, not assumed
+(U6.7): against a bucket advertising a new version but serving a corrupt
+artefact, the refresh is refused naming the file, the live version does not
+move, all collection days survive byte-for-byte, no staging directory is left,
+the engines are untouched, and all eleven routes still answer 200.
+
+### 16.4 The five-minute check, and the flag that nearly made it all inert
+
+`check_and_refresh` is TTL-gated: at most one manifest GET per container per
+`GATETIME_VERSION_CHECK_SECONDS` (300). Measured: the first call in an interval
+reads once, twenty-five further calls read nothing. At most **288 GETs per
+container per day — 1.44%** of the 20,000-request S3 free tier.
+
+The first cut of this module gated S3 on `GATETIME_OFFLINE`. The deployed
+function **sets `GATETIME_OFFLINE=1`** (read from the live configuration), so
+that cut would have skipped the manifest at cold start and never polled for a
+version — **leaving both findings unfixed in production while every local test
+passed**, because locally the flag means what it says. The flag means "fetch
+nothing from *upstream*" — Hugging Face, RailRadar, Open-Meteo. S3 is not
+upstream; it is where the function's own artefacts live. The gate is now about
+S3 reachability alone, and U6.5 asserts against the live value that the offline
+flag does not disable the check, and that a developer machine still reads no S3
+of its own accord.
+
+### 16.5 Version-aware cache keys
+
+A refreshed dataset makes every cached *derived* value wrong, and no TTL
+notices: a route context cached at 09:00 under yesterday's index is still
+"fresh" at 09:04 under today's. The artefact version is therefore part of the
+key, inserted after the kind so `kind_of` and the TTL table are unchanged:
+
+```
+gt:ctx:LKO-CNB:9  ->  gt:ctx:d<version>:LKO-CNB:9
+```
+
+**A saved journey is deliberately not versioned.** `KIND_TRIP` is the user's own
+record, not a derived value, and versioning it would make a refresh look like
+deletion — which this module already refuses to do with TTLs, for the same
+reason. Asserted both ways in U6.9.
+
+### 16.6 Measured
+
+Developer machine; the cold "download" is a local filesystem copy, so the S3
+leg is not in these figures.
+
+| | |
+| --- | --- |
+| cold: hydrate + load + first request | **2.25 s** (17 GETs, 19.06 MB) |
+| engine load alone | 0.089 s |
+| warm, two legs | **0.62 s** median |
+| warm, three legs / 10 journeys | **0.867 s** median, 1.09 s max |
+| **peak resident memory** | **393.6 MB — 22.2%** of the function's 1769 MB |
+| `/tmp` used | 19.1 MB of 512 MB |
+
+The 15 s timeout still stands with a wide margin. The one figure still to be
+taken in Lambda is the cold start itself: 17 sequential S3 GETs carry
+per-request latency this measurement does not include.
+
+### 16.7 One ordering constraint the automation must respect
+
+**The manifest is uploaded last.** A manifest published before the objects it
+names would describe artefacts that are not there yet. Validation degrades that
+safely — the staged copy fails on an absent or mismatched artefact and the
+previous dataset keeps serving — but a refresh that reliably fails is not a
+refresh. This is the artefact-before-code rule one level down, and it belongs
+in the workflow, not in anyone's memory.
+
+### 16.8 Checkpoint
+
+`scripts/35_checkpoint_U6.py`, ten pass tests, **59 checks green**. S3 is a
+local stand-in that serves bytes from a directory and counts every GET, so the
+real download, staging, validation and activation code runs unmodified. **No
+AWS resource is read, created or modified by the checkpoint.**
+
+Full suite green, A-series included — A1, A2 and A4 own the artefact layer and
+the cache, and are the checkpoints most exposed to these changes.
