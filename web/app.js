@@ -185,9 +185,26 @@
 
   var recent = { key: null, promise: null, waiting: [] };
 
-  function recentFor(params) {
-    var key = params.from + "|" + params.to + "|" + params.date + "|"
+  function recentKey(params) {
+    return params.from + "|" + params.to + "|" + params.date + "|"
       + params.time + "|" + params.lastMileMin;
+  }
+
+  function byTrainOf(data) {
+    var byTrain = {};
+    (data.trains || []).forEach(function (t) { byTrain[t.train_number] = t; });
+    return { byTrain: byTrain, note: data.evidence_note || null };
+  }
+
+  /* Off-corridor the page already HAS the /recommend response, so opening
+     a run log must not ask for it a second time. */
+  function primeRecent(params, data) {
+    recent.key = recentKey(params);
+    recent.promise = Promise.resolve(byTrainOf(data));
+  }
+
+  function recentFor(params) {
+    var key = recentKey(params);
     if (recent.key === key && recent.promise) return recent.promise;
     recent.key = key;
     recent.promise = Promise.resolve()
@@ -201,11 +218,7 @@
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
-      .then(function (data) {
-        var byTrain = {};
-        (data.trains || []).forEach(function (t) { byTrain[t.train_number] = t; });
-        return { byTrain: byTrain, note: data.evidence_note || null };
-      });
+      .then(byTrainOf);
     return recent.promise;
   }
 
@@ -329,7 +342,7 @@
 
     head.appendChild(el("p",
       "font-body text-body-sm text-dark-on-surface-variant text-pretty",
-      t.reason || ""));
+      (t.recent && t.recent.data_note) || t.reason || ""));
 
     // The bar measures slack against the deadline, not the probability: the
     // page is not allowed to derive one, and slack is the quantity a traveller
@@ -379,16 +392,33 @@
     var figures = el("div", "lg:col-span-4 grid grid-cols-3 gap-gutter-md "
       + "border-t lg:border-t-0 lg:border-l border-dark-outline-variant "
       + "pt-gutter-md lg:pt-0 lg:pl-gutter-lg");
-    figures.appendChild(metric("On time for you", Q.onTimeText(t.p_miss),
-      "aspect-ink", t.n_runs + " recorded runs"));
-    figures.appendChild(metric("Median delay",
-      t.median_delay === null || t.median_delay === undefined
-        ? "—" : Math.round(t.median_delay) + " min",
-      null, "typical run"));
-    figures.appendChild(metric("Worst in ten",
-      t.range_high === null || t.range_high === undefined
-        ? "—" : Math.round(t.range_high) + " min",
-      null, "90th percentile"));
+    /* With no validated history there is still the recent record, and it
+       is the only evidence there is -- so it fills the tiles rather than
+       hiding behind the run log. Every label says which record it came
+       from: a count of a few trips is never dressed up as a rate over
+       many, and no figure is combined with another. */
+    var rc = (t.p_miss === null || t.p_miss === undefined) && t.recent
+      ? t.recent : null;
+    var mins = function (v) {
+      return v === null || v === undefined ? "—" : Math.round(v) + " min";
+    };
+    if (rc) {
+      figures.appendChild(metric("Recent arrivals",
+        rc.observed_success_rate || "—", "aspect-ink",
+        "met this deadline"));
+      var n = rc.trips_considered || 0;
+      figures.appendChild(metric("Median delay", mins(rc.median_delay_min),
+        null, "of " + n + (n === 1 ? " recent trip" : " recent trips")));
+      figures.appendChild(metric("Worst recent", mins(rc.worst_delay_min),
+        null, "in " + (rc.window_days || 10) + " days"));
+    } else {
+      figures.appendChild(metric("On time for you", Q.onTimeText(t.p_miss),
+        "aspect-ink", t.n_runs + " recorded runs"));
+      figures.appendChild(metric("Median delay", mins(t.median_delay),
+        null, "typical run"));
+      figures.appendChild(metric("Worst in ten", mins(t.range_high),
+        null, "90th percentile"));
+    }
     row.appendChild(figures);
 
     // ---- verdict, and the run log ----------------------------------------
@@ -560,7 +590,11 @@
           reason: h.coverage === "outside_validated_history"
             ? h.note : (h.reason || r.data_note),
           warnings: t.warnings || [],
-          is_cancelled: t.is_cancelled || false
+          is_cancelled: t.is_cancelled || false,
+          // The half that IS available off-corridor. Dropping it was a bug:
+          // the card said "no probability" and threw away the only evidence
+          // the response carried.
+          recent: t.recent || null
         };
       })
     };
@@ -684,6 +718,7 @@
         });
       })
       .then(function (data) {
+        if (!corridor) primeRecent(params, data);
         render(corridor ? data : asSearchShape(data), params, !corridor);
       })
       .catch(function (err) {

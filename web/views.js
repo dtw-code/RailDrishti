@@ -45,6 +45,12 @@
   Array.prototype.forEach.call(document.querySelectorAll("[data-panel]"),
     function (p) { panels[p.getAttribute("data-panel")] = p; });
 
+  /* The Recent-performance panel was removed from the page at R1, by the
+     owner's decision that its job was covered elsewhere. Its renderer and
+     form handler outlived it as unreachable code and are gone; the recent
+     record now appears on the result cards themselves. Both are in the
+     history if that screen ever returns. */
+
   function showPanel(name) {
     Object.keys(panels).forEach(function (k) {
       panels[k].hidden = (k !== name);
@@ -64,162 +70,6 @@
     });
 
   // ------------------------------------------------- recent recommendations
-  var recForm = document.getElementById("rec-form");
-  var recStatus = document.getElementById("rec-status");
-  var recOut = document.getElementById("rec-out");
-
-  function renderRecommendation(data) {
-    recOut.textContent = "";
-    var r = data.recommendation || {};
-
-    var head = el("div", "pick");
-    if (r.train_number) {
-      head.appendChild(el("p", "pick-label", "Strongest recent performer"));
-      head.appendChild(el("p", "pick-train",
-        r.train_number + " · " + (r.train_name || "")));
-      head.appendChild(el("p", "pick-reason", r.reason || ""));
-      if (r.close_alternatives && r.close_alternatives.length) {
-        head.appendChild(el("p", "pick-alt",
-          "Also arriving within half an hour: " +
-          r.close_alternatives.join(", ")));
-      }
-    } else {
-      head.appendChild(el("p", "pick-label", "No train recommended"));
-      head.appendChild(el("p", "pick-reason", r.reason || ""));
-    }
-    head.appendChild(el("p", "pick-rule", r.rule || ""));
-    recOut.appendChild(head);
-
-    var list = el("ol", "cards");
-    (data.trains || []).forEach(function (t) {
-      var rec = t.recent || {};
-      var hist = t.historical || {};
-      var li = el("li", "card");
-      li.setAttribute("data-recommendable", rec.recommendable ? "yes" : "no");
-
-      var top = el("div", "card-head");
-      top.appendChild(el("span", "card-train",
-        t.train_number + " · " + t.train_name));
-      top.appendChild(el("span", "card-time",
-        "due " + (t.sched_arrival || "").slice(11, 16) +
-        " on " + (t.sched_arrival || "").slice(0, 10)));
-      li.appendChild(top);
-
-      /* The two kinds of evidence sit in two separate boxes and are never
-       * shown as one figure. That is the brief's own rule, and the reason no
-       * blended number exists anywhere in this file to render. */
-      var recentBox = el("div", "evidence");
-      recentBox.appendChild(el("h4", null, "Recent trips"));
-      recentBox.appendChild(el("p", "evidence-lead", V.successText(rec)));
-      var bits = el("dl", "facts");
-      [["Median delay", V.delayText(rec.median_delay_min)],
-       ["Worst recent", V.delayText(rec.worst_delay_min)],
-       ["Buffer on the median", rec.buffer_min === null ||
-         rec.buffer_min === undefined ? "—" :
-         Math.round(rec.buffer_min) + " min"],
-       ["Trips counted", rec.trips_considered + " of " + rec.trips_requested]
-      ].forEach(function (pair) {
-        bits.appendChild(el("dt", null, pair[0]));
-        bits.appendChild(el("dd", null, pair[1]));
-      });
-      recentBox.appendChild(bits);
-      var note = V.statusText(rec);
-      if (note) recentBox.appendChild(el("p", "thin", note));
-      if (rec.excluded_total) {
-        var ex = Object.keys(rec.excluded || {}).filter(function (k) {
-          return rec.excluded[k];
-        }).map(function (k) {
-          return rec.excluded[k] + " " + k.replace(/_/g, " ");
-        });
-        if (ex.length) {
-          recentBox.appendChild(el("p", "excluded",
-            "Not counted: " + ex.join(", ") + "."));
-        }
-      }
-      recentBox.appendChild(el("p", "basis", rec.basis || ""));
-      li.appendChild(recentBox);
-
-      var histBox = el("div", "evidence");
-      histBox.appendChild(el("h4", null, "Longer history"));
-      if (hist.available) {
-        histBox.appendChild(el("p", "evidence-lead",
-          "Meets this deadline about " + V.onTimeText(hist.p_miss) +
-          " of the time"));
-        var hb = el("dl", "facts");
-        [["Verdict", hist.verdict],
-         ["Journeys analysed", String(hist.n_runs)],
-         ["Median delay", V.delayText(hist.median_delay)],
-         ["Expected arrival range", (hist.range_low === null ||
-            hist.range_low === undefined) ? "—" :
-            V.delayText(hist.range_low) + " to " + V.delayText(hist.range_high)]
-        ].forEach(function (pair) {
-          hb.appendChild(el("dt", null, pair[0]));
-          hb.appendChild(el("dd", null, pair[1]));
-        });
-        histBox.appendChild(hb);
-      } else {
-        histBox.appendChild(el("p", "thin", hist.note ||
-          "no validated history for this train and destination"));
-      }
-      li.appendChild(histBox);
-
-      if (t.disagreement) {
-        var dis = el("div", "disagree");
-        dis.appendChild(el("p", null, t.disagreement.message));
-        dis.appendChild(el("p", "basis", t.disagreement.note));
-        li.appendChild(dis);
-      }
-
-      var actions = el("div", "card-actions");
-      var btn = el("button", "linkish", "See its last journeys");
-      btn.type = "button";
-      btn.addEventListener("click", function () {
-        document.getElementById("perf-train").value = t.train_number;
-        showPanel("report");
-        loadPerformance();
-      });
-      actions.appendChild(btn);
-      li.appendChild(actions);
-
-      list.appendChild(li);
-    });
-    recOut.appendChild(list);
-
-    recOut.appendChild(el("p", "basis", data.evidence_note || ""));
-    recOut.appendChild(el("p", "basis",
-      "Index days " + (data.index_days || []).join(", ") +
-      ". " + ((data.trains[0] && data.trains[0].recent.window_note) || "")));
-    recOut.hidden = false;
-  }
-
-  if (recForm) {
-    recForm.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var url;
-      try {
-        url = V.recommendUrl(CFG.apiBase, {
-          from: document.getElementById("rec-from").value,
-          to: document.getElementById("rec-to").value,
-          date: document.getElementById("rec-date").value,
-          time: document.getElementById("rec-time").value,
-          lastMileMin: document.getElementById("rec-lastmile").value
-        });
-      } catch (err) {
-        recStatus.textContent = err.message;
-        return;
-      }
-      recStatus.textContent = "Reading the recent journeys…";
-      recOut.hidden = true;
-      get(url).then(function (data) {
-        recStatus.textContent = data.trains_found
-          ? data.trains_found + " direct trains in the recent index."
-          : (data.message || "No direct trains found.");
-        if (data.trains_found) renderRecommendation(data);
-      }).catch(function (err) {
-        recStatus.textContent = err.message;
-      });
-    });
-  }
 
   // ------------------------------------------------------- the train report
   var perfForm = document.getElementById("perf-form");

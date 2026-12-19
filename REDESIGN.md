@@ -594,3 +594,44 @@ guards how the complement is derived, as three checks where there was one.
 
 199,725 B of 200,000 — 275 B to spare. R reports this as a stated limitation
 at 99%. The next sizeable addition needs the limit revisited, not nudged.
+
+## 11. The recent record was being thrown away
+
+A defect in §10, found by the owner from a card reading "no probability is
+offered" and nothing else: `asSearchShape` mapped only the `historical` half
+of each `/recommend` train and dropped `recent` on the floor. Off-corridor
+that is the *only* evidence there is, and the API's own note says so in the
+same breath — "the recent block above is unaffected". The page was discarding
+data it had already fetched.
+
+Now, when there is no validated probability and a recent record exists, that
+record fills the card's three tiles:
+
+| tile | source | note |
+| --- | --- | --- |
+| Recent arrivals | `observed_success_rate` | met this deadline |
+| Median delay | `recent.median_delay_min` | of N recent trip(s) |
+| Worst recent | `recent.worst_delay_min` | in N days |
+
+Every label says which record it came from. A count over a few trips is never
+dressed as a rate over many, nothing is combined, and the per-card line now
+carries the recent record's own caveat (`data_note`) rather than repeating
+the coverage note already shown once above the cards.
+
+For 22887 SMVB HUMSAFAR, HWH → BBS: "0 of 1 met this deadline", 66 min
+median, with "only 1 completed trip ... too few to recommend on" stated on
+the card. One further run was diverted and the API excluded it.
+
+The run log no longer re-requests what the page is holding: off-corridor the
+`/recommend` response primes the lazy cache. Measured — one request for the
+search, still one after opening a run log.
+
+### Paying for it honestly
+
+The change took the bundle to 200,821 B, past the 200,000 limit that §10 had
+left 275 B under. The limit was not nudged. `renderRecommendation` and its
+form handler — 5,855 B serving the Recent-performance panel the owner removed
+at R1, unreachable since `rec-form` left the page and asserted by nothing —
+were deleted instead. They are in the history if that screen returns.
+
+Bundle: 195,387 B of 200,000, 4,613 B to spare.
