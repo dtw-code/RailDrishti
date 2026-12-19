@@ -96,6 +96,50 @@ SERVING_PREFIXES = {
 # Back-compat: A1/A2 checkpoints import SERVING and assert on the v2 five.
 SERVING = SERVING_V2
 
+# What the Lambda execution role is actually ALLOWED to read, as applied to
+# `GateTimeLambdaArtefactRead` on 19 Dec 2026. This list is a record, not a
+# grant -- IAM is the grant -- and it exists so U6 can assert that every key
+# this module can PUT IN A MANIFEST is a key the function may GET.
+#
+# That assertion is the one that was missing. Finding A shipped because an
+# artefact was added to the serving set and nothing checked the permission to
+# read it; the deployment then failed in production with a FileNotFoundError
+# whose real cause was AccessDenied. A future artefact must fail a checkpoint
+# instead, which is what GRANTED_READ makes possible.
+GRANTED_READ = [
+    "dist/*",
+    "data/weather_hourly.parquet",
+    "manifest.json",
+    "data/stations.parquet",
+    "data/weather_grid.parquet",
+    "data/recent/*",
+]
+
+
+def granted(key: str) -> bool:
+    """Whether `key` is matched by one of the granted resource patterns.
+
+    Only the trailing "*" of an S3 resource ARN is meaningful here, and it
+    matches across "/" -- which is why `data/recent/*` covers every dated file
+    a future manifest may name, however many there are.
+    """
+    for pattern in GRANTED_READ:
+        if pattern.endswith("*"):
+            if key.startswith(pattern[:-1]):
+                return True
+        elif key == pattern:
+            return True
+    return False
+
+
+def ungranted(directory: Path | None = None) -> list[str]:
+    """Manifest keys the function is not permitted to read. Must always be empty."""
+    m = read_manifest(directory)
+    keys = ([e["key"] for e in m["artefacts"]] if m
+            else list(SERVING_V2) + list(SERVING_U))
+    return [k for k in keys + [MANIFEST_KEY] if not granted(k)]
+
+
 # Written by A1, kept in the bucket for reproducibility, never read to serve.
 ARCHIVE_ONLY = ["data/corridor_stops.parquet"]
 
@@ -246,15 +290,43 @@ def fetch_remote_manifest(client=None) -> dict | None:
         return None
 
 
+# How many artefacts to fetch at once on a cold start.
+#
+# Measured, not guessed. Seventeen SEQUENTIAL GETs of 20.8 MB put the deployed
+# cold invocation at 11.99 s of a 15 s timeout (init 3 172 ms + duration
+# 8 818 ms, 19 Dec). Three seconds of headroom on a request path whose whole
+# job is to answer before a deadline is not headroom; one slow S3 day and the
+# cold start is a 502 instead of an answer.
+#
+# Downloads are I/O-bound, so threads are the right tool and the GIL is not in
+# the way. Eight is chosen to stay well inside the function's own memory
+# envelope: each worker holds one artefact in memory while writing it, and the
+# largest is about 2 MB.
+DOWNLOAD_WORKERS = int(os.environ.get("GATETIME_DOWNLOAD_WORKERS", "8"))
+
+
 def _download(entries: list[dict], into: Path, client=None) -> list[dict]:
     s3 = client or _s3()
-    got = []
-    for e in entries:
+
+    def one(e: dict) -> dict:
         dest = into / e["local"]
         dest.parent.mkdir(parents=True, exist_ok=True)     # prefix-aware
         body = s3.get_object(Bucket=BUCKET, Key=e["key"])["Body"].read()
         dest.write_bytes(body)
-        got.append({"key": e["key"], "bytes": len(body)})
+        return {"key": e["key"], "bytes": len(body)}
+
+    if len(entries) < 2 or DOWNLOAD_WORKERS < 2:
+        return [one(e) for e in entries]
+
+    # botocore clients are thread-safe for calls on an existing client; it is
+    # client CREATION that is not. One client, many threads, is the supported
+    # pattern.
+    from concurrent.futures import ThreadPoolExecutor
+    workers = min(DOWNLOAD_WORKERS, len(entries))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        got = list(pool.map(one, entries))
+    # Returned in the order asked for, so a caller may still compare against
+    # the manifest positionally.
     return got
 
 

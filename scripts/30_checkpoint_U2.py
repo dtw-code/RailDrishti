@@ -458,12 +458,28 @@ def main() -> int:
           "needed", cold_rec < 8.0, f"{cold_rec:.2f} s")
     check("a COLD performance report is inside it too", cold_perf < 8.0,
           f"{cold_perf:.2f} s")
-    check("the whole-index load is NOT on the request path",
-          cold_rec < load_s / 2,
-          f"{cold_rec:.2f} s against {load_s:.1f} s")
-    note("these are developer-machine seconds with a warm page cache. Lambda "
-         "reads the artefacts from S3 into /tmp on a cold container, so U4 "
-         "must re-measure there rather than carry this number over.")
+    # This was `cold_rec < load_s / 2`: a RATIO OF TWO WALL-CLOCK TIMINGS on a
+    # developer machine. It passed or failed on the page cache -- run U1 first
+    # and the whole-index load is already cached, the ratio collapses, and a
+    # correct request path reports a regression it does not have. (Found on
+    # 19 Dec, running the suite in order; U2 passed alone and failed after U1.)
+    # The fifth instance of this project's recurring defect: an assertion that
+    # describes the MACHINE rather than the behaviour.
+    #
+    # The behaviour is structural, and says the same thing on any machine: the
+    # request path reads one pair's rows, not the whole nationwide index.
+    check("the request path reads one pair's rows, not the whole index",
+          len(pair) < len(stops) / 50,
+          f"{len(pair):,} rows against {len(stops):,} in the index "
+          f"({100 * len(pair) / len(stops):.2f}%)")
+    check("and the narrow read is genuinely the pair's, not a truncation",
+          set(pair["train_number"].unique()).issubset(
+              set(stops["train_number"].unique())) and len(pair) > 0,
+          f"{pair['train_number'].nunique()} trains, all present in the index")
+    note(f"the timings above ({cold_rec:.2f} s cold /recommend) are "
+         f"developer-machine seconds with a warm page cache, so they are "
+         f"printed for orientation and asserted on only against the fixed 8 s "
+         f"bar, never against each other. U4 measured the deployed figures.")
 
     # ------------------------------------------------------------ U2.9
     print("\nU2.9 — the frozen engines and routes are unmoved")

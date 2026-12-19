@@ -4,20 +4,29 @@
 # twelve consecutive days, every one within 12 seconds of the hour. This runs
 # at 19:30 UTC, a thirty-minute margin, which is 01:00 IST.
 #
-# What this workflow may do, and nothing else: write artefacts into three S3
-# prefixes of one bucket. It holds no AWS access key. It assumes
+# What this workflow may do, and nothing else: write artefacts into the
+# artefact prefixes of one S3 bucket. It holds no AWS access key. It assumes
 # GateTimeRefreshRole through GitHub's OIDC provider, with a token that lasts
-# the job and is pinned to this repository and this branch.
+# the job and is pinned to this repository and this environment.
 #
 # Nothing here deploys code. A refresh that needed a deployment to take effect
 # would not be a refresh.
 
 name: refresh artefacts
 
+# The schedule is DISABLED, deliberately, and stays disabled until this
+# workflow has been validated end to end in GitHub Actions itself.
+#
+# As shipped on 18 Dec this file referenced four files that did not exist
+# (scripts/34_validate_artefacts.py, scripts/35_publish_artefacts.py,
+# scripts/36_verify_refresh.py, requirements-refresh.txt) while UPGRADE.md
+# called the refresh "finished". A cron that fires a workflow nobody has ever
+# watched run is how that goes unnoticed for a month. Re-enable the three
+# commented lines below only after a successful `workflow_dispatch` run.
 on:
-  schedule:
-    # 19:30 UTC daily = 01:00 IST, thirty minutes after Hugging Face publishes.
-    - cron: "30 19 * * *"
+  # schedule:
+  #   # 19:30 UTC daily = 01:00 IST, thirty minutes after Hugging Face publishes.
+  #   - cron: "30 19 * * *"
   workflow_dispatch:
     inputs:
       force_grid:
@@ -98,28 +107,32 @@ jobs:
             ${{ inputs.dry_run && '--dry-run' || '' }} \
             ${{ inputs.force_grid && '--force-grid' || '' }}
 
-      # Validation happens BEFORE anything reaches the prefix the function
-      # reads. A candidate that fails here is never promoted, and dist/ is
-      # left exactly as it was.
+      # Validation happens BEFORE anything is uploaded. A set that fails here
+      # is never published, so the bucket keeps describing the last good one
+      # and every warm container keeps serving it.
+      #
+      # This runs the SAME validator the serving path uses before it activates
+      # a staged download, so the build side and the request side can never
+      # disagree about what a valid dataset is.
       - name: Validate the candidate set
         if: ${{ !inputs.dry_run }}
-        run: python scripts/34_validate_artefacts.py --strict
+        run: python scripts/36_validate_artefacts.py --strict
 
-      - name: Upload the candidate set to staging/
+      # Uploads only the objects whose content changed, then manifest.json
+      # LAST -- a manifest published before its objects would name artefacts
+      # that are not there yet. Pruned days are deleted only after the new
+      # manifest is live, so no reader sees a manifest whose objects are gone.
+      - name: Publish the validated set, manifest last
         if: ${{ !inputs.dry_run }}
-        run: python scripts/35_publish_artefacts.py --stage --run-id "${{ github.run_id }}"
+        run: python scripts/37_publish_artefacts.py --publish
 
-      # Promotion is a server-side copy, staging/ -> dist/, after the previous
-      # set has been copied to previous/. The manifest is written LAST, so a
-      # function that reads a new manifest is guaranteed the objects behind it
-      # are already in place.
-      - name: Promote to dist/ and keep the previous set
-        if: ${{ !inputs.dry_run }}
-        run: python scripts/35_publish_artefacts.py --promote --run-id "${{ github.run_id }}"
-
+      # The step that makes the mechanism falsifiable. Everything above proves
+      # the bucket is right; this proves the RUNNING FUNCTION noticed, with no
+      # deployment. If the live API does not reach the published version
+      # within the version-check interval, the run fails.
       - name: Verify the live API picked the refresh up
         if: ${{ !inputs.dry_run }}
-        run: python scripts/36_verify_refresh.py
+        run: python scripts/38_verify_refresh.py --timeout 600
 
       - name: Record what happened
         if: always()

@@ -401,9 +401,31 @@ def feasibility(
 @router.get("/coverage")
 def coverage() -> dict:
     """Stated limits, so a client never has to infer them."""
+    # Imported here, not at module scope, for the same reason `tier1_store`
+    # does it: these routes must not make /health pay for the engine layer.
+    from . import artefacts, engine
     st = state()
     grid = st["grid"]
     return _envelope(
+        # U6: the artefact version this container is serving. Additive to
+        # contract 3.0. It is here because a refresh that reaches a warm
+        # container has to be OBSERVABLE from outside to be verifiable --
+        # otherwise "the refresh is live" is a claim and not a measurement.
+        artefacts={
+            # What this container HOLDS on disk.
+            "version": artefacts.local_version(),
+            # What the frozen v2 engines were BUILT FROM. Reported separately
+            # because the two can legitimately differ for one request: the
+            # directory is swapped first and the engines reload after. A
+            # lasting difference would mean a refresh activated and the reload
+            # did not, which is worth being able to see from outside.
+            "engine_version": engine.artefact_version(),
+            "manifest_count": (lambda m: m["artefact_count"] if m else None)(
+                artefacts.read_manifest()),
+            "version_check_seconds": artefacts.VERSION_CHECK_SECONDS,
+            "note": ("the version is derived from artefact content, so an "
+                     "unchanged rebuild does not change it"),
+        },
         recent_index={
             "days_retained": config.RECENT_DAYS,
             "days_present": st["days"],

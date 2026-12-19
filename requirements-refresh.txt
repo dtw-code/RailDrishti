@@ -1,0 +1,18 @@
+# Dependencies for the daily artefact refresh (GitHub Actions).
+#
+# This is NOT the Lambda's dependency set. The function ships pandas, pyarrow,
+# numpy, fastapi and mangum as manylinux wheels in build/pkg; the refresh
+# additionally needs the upstream client and boto3, which the function
+# deliberately does not have on its request path.
+#
+# Pinned, because an unpinned refresh is a scheduled job that can change its
+# own behaviour overnight. Every version here is the one the refresh was
+# actually run and verified against on 19 Dec 2026, read from the environment
+# rather than chosen.
+
+pandas==3.1.2
+pyarrow==26.0.1
+numpy==2.4.6
+huggingface_hub==2.7.0
+requests==2.34.2
+boto3==1.45.2

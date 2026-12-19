@@ -460,6 +460,62 @@ def main() -> int:                                         # noqa: C901
     check("and pruning still only happens after the fetches landed",
           "prune skipped" in src)
 
+    # --------------------------------------------------------------- U6.8b
+    print("\nU6.8b the permissions cover what the manifest can name, and the "
+          "workflow\n      references only files that exist")
+    # Finding A in one assertion. An artefact added to the serving set without
+    # a matching read permission must fail HERE, not in production with a
+    # FileNotFoundError whose real cause is AccessDenied.
+    check("every key in the live manifest is readable by the execution role",
+          art.ungranted(source) == [],
+          f"{len(live_manifest['artefacts'])} keys, none ungranted")
+    # And for FUTURE manifests: the generator's whole key space, not just
+    # today's instance. A new dated day is covered by the prefix; a new
+    # artefact of a new NAME is not, and must be caught.
+    future_keys = (list(art.SERVING_V2) + list(art.SERVING_U)
+                   + [f"{pfx}2027-07-04.parquet" for pfx in art.SERVING_PREFIXES]
+                   + [art.MANIFEST_KEY])
+    uncovered = [k for k in future_keys if not art.granted(k)]
+    check("the whole key space the manifest generator can emit is covered",
+          not uncovered, f"{len(future_keys)} patterns" if not uncovered
+          else f"NOT GRANTED: {uncovered}")
+    check("a collection day far in the future is already covered",
+          art.granted("data/recent/2031-01-01.parquet"))
+    check("an artefact nobody granted is NOT silently allowed",
+          not art.granted("data/something_new.parquet"))
+    check("the archive-only history stays off the serving grant",
+          not art.granted("data/corridor_stops.parquet"),
+          "the 7 MB history A1 kept off the request path")
+
+    # The workflow referenced four files that did not exist for a month.
+    wf = ROOT / ".github" / "workflows" / "refresh.yml"
+    wf_src = wf.read_text(encoding="utf-8")
+    import re as _re
+    refs = sorted(set(_re.findall(
+        r"(?:scripts/[\w.]+\.py|requirements-[\w.]+\.txt)", wf_src)))
+    # Only the lines that actually RUN something count; the header names the
+    # old paths on purpose, as the record of what was wrong.
+    run_refs = sorted({r for line in wf_src.splitlines()
+                       if line.strip().startswith(("run:", "python "))
+                       or "python scripts/" in line
+                       for r in _re.findall(
+                           r"(?:scripts/[\w.]+\.py|requirements-[\w.]+\.txt)", line)})
+    absent = [r for r in run_refs if not (ROOT / r).exists()]
+    check("every file the workflow RUNS exists",
+          not absent, f"{len(run_refs)} referenced" if not absent
+          else f"ABSENT: {absent}")
+    check("the schedule is disabled until it has been validated end to end",
+          _re.search(r"^\s*#\s*-\s*cron:", wf_src, _re.M) is not None
+          and _re.search(r"^\s+- cron:", wf_src, _re.M) is None,
+          "cron commented out, workflow_dispatch only")
+    check("the workflow still assumes a role and holds no access key",
+          "role-to-assume" in wf_src
+          and "AWS_SECRET_ACCESS_KEY" not in wf_src
+          and "aws_access_key" not in wf_src.lower(),
+          "OIDC only")
+    note(f"the workflow's header names the four paths that were missing "
+         f"({len(refs) - len(run_refs)} of them) as the record of the defect")
+
     # ---------------------------------------------------------------- U6.9
     print("\nU6.9  cache keys are version-aware, and a saved journey is not")
     from gatetime import cachestore

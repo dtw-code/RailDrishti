@@ -1,144 +1,291 @@
-# U4 deployment record — 19 Dec 2026
+# U4 post-deployment report — 19 Dec 2026
 
-Every resource created or changed, with its teardown command, so cleanup never
-depends on memory (`CLAUDE.md`). Region `ap-southeast-2` unless stated.
+GateTime's nationwide upgrade (U1–U6), including the multi-train feasibility
+check, is deployed and serving. The automated refresh mechanism is implemented
+and was demonstrated reaching a warm Lambda container without a deployment.
 
-**Status: PAUSED mid-deployment**, at an unexpected permission requirement.
-See §3. The four v2 routes are serving normally; the seven new routes return
-500. Nothing has regressed — §4.
+**U4 is complete.** Three things are recorded as limitations rather than
+resolved, each with the reason: §7.
 
 ---
 
-## 1. Created
+## 1. What is live
 
-| # | resource | identifier | teardown |
-| --- | --- | --- | --- |
-| 1 | GitHub OIDC provider | `arn:aws:iam::801356803040:oidc-provider/token.actions.githubusercontent.com` | `aws iam delete-open-id-connect-provider --open-id-connect-provider-arn <arn>` |
-| 2 | IAM role | `GateTimeRefreshRole` | `aws iam detach-role-policy --role-name GateTimeRefreshRole --policy-arn <policy>` then `aws iam delete-role --role-name GateTimeRefreshRole` |
-| 3 | IAM policy | `arn:aws:iam::801356803040:policy/GateTimeRefreshPolicy` | `aws iam delete-policy --policy-arn <arn>` |
-| 4 | API route | `GET /coverage` (`ciyfzy1`) | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id ciyfzy1` |
-| 5 | API route | `GET /recommend` (`h6wy7wl`) | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id h6wy7wl` |
-| 6 | API route | `GET /trains/{train_number}/performance` (`kvrrrsm`) | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id kvrrrsm` |
-| 7 | API route | `GET /forecast` (`h7u6nyk`) | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id h7u6nyk` |
-| 8 | API route | `GET /stations` (`ahjf5cq`) | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id ahjf5cq` |
-| 9 | API route | `GET /feasibility` (`k3vkep8`) | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id k3vkep8` |
-| 10 | API route | `GET /legs` (`8fenc88`) | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id 8fenc88` |
-| 11 | S3 objects | 17 artefacts + `manifest.json` | `aws s3 rm s3://gatetime-artefacts-801356803040/data/recent/ --recursive` and the individual keys |
+API `https://kh1qigfraj.execute-api.ap-southeast-2.amazonaws.com`, region
+`ap-southeast-2`, account `801356803040`.
 
-## 2. Changed
+**All eleven endpoints answer 200**, measured after the refresh in §5:
 
-| resource | from | to | rollback |
-| --- | --- | --- | --- |
-| Lambda code | sha256 `…` of 18 Dec, 64 449 KB | sha256 `M/69qTqjh3MXSJRYs/vFYgb7l3o7z94XH1caTgSlcbI=`, 64 508 824 B | re-upload the previous zip and `aws lambda update-function-code` |
-| CloudWatch log retention | never expire | **7 days** | `aws logs put-retention-policy --log-group-name /aws/lambda/gatetime-api --retention-in-days <n>` |
-| `dist/timetable.parquet` | 17 Dec copy, 4 KB, **no `sched_departure`** | U2b rebuild, 5 557 B | re-upload the previous object |
+| route | contract | time |
+| --- | --- | --- |
+| `GET /health` | 2.0 | 0.89 s |
+| `GET /search` | 2.0 | 1.12 s |
+| `GET /reassess` | 2.0 | 0.92 s |
+| `GET /replay` | 2.0 | 0.87 s |
+| `GET /coverage` | 3.0 | 0.89 s |
+| `GET /recommend` | 3.0 | 1.68 s |
+| `GET /trains/{train_number}/performance` | 3.0 | 1.62 s |
+| `GET /forecast` | 3.0 | 1.35 s |
+| `GET /stations` | 3.0 | 1.08 s |
+| `GET /legs` | 3.0 | 1.31 s |
+| `GET /feasibility` | 3.0 | 2.55 s |
 
-**Not changed, deliberately:** the deploy policy (`GateTimeDeployPolicy` v9),
-the Amplify policy, API Gateway throttling (burst 5, rate 5), CORS, the
-DynamoDB table, the bucket's public-access block and lifecycle rule, both
-budgets, and the account plan.
+The four v2 routes still declare contract **2.0** and are byte-identical to
+their frozen envelopes (U6.10). The seven new routes declare **3.0**.
+`/feasibility` was additionally exercised at three legs and ten journeys: 200,
+3.36–3.53 s.
 
-## 3. Why this is paused
+Serving **17 artefacts, 20.81 MB**, manifest version `352810adb0c4ab34`, over
+a 10-day contiguous index (2026-12-09 to 2026-12-18), 1,570,273 stop rows,
+75,286 completed journeys of 81,590 runs, 9,923 station codes.
 
-### 3.1 The Lambda execution role cannot read the new artefacts
+## 2. Measured in Lambda, with the complete nationwide datasets
 
-`GateTimeLambdaExecutionRole`'s inline `GateTimeLambdaArtefactRead` grants
-`s3:GetObject` on exactly two things:
+From the function's own `REPORT` lines, not from the client:
+
+| | sequential downloads | **parallel (deployed)** |
+| --- | --- | --- |
+| Init duration | 3 172 ms | 3 807 ms |
+| Request duration | 8 818 ms | **5 956 ms** |
+| **Billed cold invocation** | **11 991 ms** | **9 763 ms** |
+| Headroom against the 15 s timeout | 3.0 s | **5.2 s** |
+| **Max memory used** | 1 022 MB | **1 041 MB** of 1 769 MB (59%) |
+| warm `/feasibility`, 2 legs | 1 665–1 802 ms | 1 259–1 328 ms |
+| warm `/feasibility`, 3 legs / 10 journeys | 2 241–2 370 ms | — |
+| client-observed cold | 13.86 s | 11.61 s |
+
+**Two corrections to the pre-deployment report.** It estimated peak memory at
+394 MB from a developer machine; the deployed figure is **1 041 MB**, 2.6×
+higher. And it did not measure a cold start at all, which is how a cold
+invocation at 11.99 s of a 15 s timeout went unnoticed until it was live.
+
+The cold start was reduced by fetching the 17 artefacts through an
+8-worker thread pool instead of sequentially (`DOWNLOAD_WORKERS`,
+`api/artefacts.py`). Request work fell 8 818 → 5 956 ms, a 32% reduction, for
+no AWS change and no cost.
+
+The refresh invocation in §5 peaked at **1 181 MB** — the highest figure
+observed — because a refreshing container briefly holds the outgoing and
+incoming grid at once. That is the number the memory headroom must be judged
+against: 588 MB spare.
+
+## 3. The permission change
+
+`GateTimeLambdaExecutionRole` / `GateTimeLambdaArtefactRead` previously allowed
+`s3:GetObject` on `dist/*` and `data/weather_hourly.parquet` only. Four
+resources were added, read-only:
 
 ```
-arn:aws:s3:::gatetime-artefacts-801356803040/dist/*
-arn:aws:s3:::gatetime-artefacts-801356803040/data/weather_hourly.parquet
+manifest.json
+data/stations.parquet
+data/weather_grid.parquet
+data/recent/*
 ```
 
-The manifest and every U-series artefact are outside it. In production:
+Derived from the live policy, not a repo copy. Eight assertions were checked
+before applying — action still only `s3:GetObject`, effect still `Allow`,
+nothing removed, exactly four added, no bucket-wide resource, no wildcard
+beyond the dated index, the logs statement untouched, and still no write action
+anywhere — then read back and confirmed. `GateTimeDeployPolicy` is **still v9**
+and was not touched.
+
+**Rollback:** restore `Resource` to the two-entry list in §9.
+
+### 3.1 Why this will not recur
+
+The gap was that nothing connected the serving set to the permission to read
+it. `api/artefacts.py` now records `GRANTED_READ` with `granted()` and
+`ungranted()`, and U6.8b asserts:
+
+- every key in the live manifest is readable (17, none ungranted);
+- the whole key space the generator can emit is covered — `SERVING_V2`,
+  `SERVING_U`, every `SERVING_PREFIXES` date and the manifest itself;
+- a collection day far in the future (`2031-01-01`) is already covered, so
+  **future manifest versions need no further grant**;
+- an artefact nobody granted is **not** silently allowed;
+- the 7 MB archive-only history stays off the serving grant.
+
+A new artefact added to the serving set now fails a checkpoint, instead of
+reaching production and failing as a `FileNotFoundError` whose real cause is
+`AccessDenied`. `scripts/36_validate_artefacts.py` runs the same check before
+anything is published.
+
+## 4. The refresh mechanism
+
+Three scripts the workflow had referenced since 18 Dec and that did not exist,
+now written. They were numbered 34–36 there; 34 and 35 are the U5 and U6
+checkpoints, so the numbering moved rather than the checkpoints:
+
+| script | what it does |
+| --- | --- |
+| `scripts/36_validate_artefacts.py` | Runs the **same validator the serving path uses**, so the build side and the request side cannot disagree about what a valid dataset is. Also checks permission coverage and the size budget. `--strict` additionally requires a full window and a newest day no more than two days old. |
+| `scripts/37_publish_artefacts.py` | Uploads only objects whose content changed (SHA-256 against the ETag in the bucket), confirms **every** object the manifest names, then publishes `manifest.json` **last**, then prunes aged-out days. |
+| `scripts/38_verify_refresh.py` | Polls the live `/coverage` until the API reports the published version **and** the same engine version, or fails. This is the step that makes the mechanism falsifiable. |
+
+`requirements-refresh.txt` pins the six dependencies, at the versions the
+refresh was actually run against, read from the environment rather than chosen.
+
+**The schedule is disabled.** `.github/workflows/refresh.yml` now has
+`workflow_dispatch` only, with the `cron` lines commented and the reason in the
+file. It keeps OIDC and holds no access key. U6.8b asserts that every file the
+workflow runs exists, that the cron is commented out, and that no access key
+appears — so a workflow referencing a missing script cannot pass a checkpoint
+again.
+
+### 4.1 Publication ordering, proven
+
+`37_publish_artefacts.py` was run against a fake S3 with a changed grid, an
+aged-out day and a stale manifest. Recorded call order:
 
 ```
-FileNotFoundError: /tmp/gatetime-data/stations.parquet is absent.
+1. put    data/weather_grid.parquet
+2. put    manifest.json
+3. delete data/recent/2026-12-01.parquet
 ```
 
-— Finding A's exact error, from an AccessDenied the artefact layer correctly
-swallows (a freshness check that threw would turn an S3 blip into a 500 on a
-request the local artefacts could have served).
+Asserted: only the changed object uploaded (1 of 17), `manifest.json` is the
+last put, every delete happens after the manifest is live, the aged-out day was
+pruned, no day the new manifest still names was deleted, and the published
+manifest is the validated version.
 
-**This is a gap in the readiness report, not in the code.** §4 of
-`U4_PREDEPLOY.md` verified the *deploy* role statement by statement against
-every deployment step, and never checked the *execution* role against the new
-artefact set. The code is correct; it is not permitted to read what it needs.
+Manifest-last matters because a manifest published before its objects names
+artefacts that are not there yet. The serving path degrades that safely —
+validation fails and the previous dataset keeps serving — but a refresh that
+reliably fails is not a refresh.
 
-### 3.2 The change required
+## 5. A refresh reaching a warm container, demonstrated
 
-Read-only, four resources, no wildcard beyond the dated index:
+Not simulated. A real refresh of real data: `scripts/33_refresh_index.py
+--force-grid` re-pulled Open-Meteo for the corridor, rebuilding the weather
+grid. All seven verification assertions passed; the manifest version changed
+`f8b8e083275e2843` → `352810adb0c4ab34`.
+
+Published at **09:29:49Z**: the grid first (ETag `9c16be06…` matching the local
+MD5 byte for byte), all 17 objects confirmed, then `manifest.json` last.
+
+From the function's own log, **one container**:
+
+| time | request | cold? | duration | memory | |
+| --- | --- | --- | --- | --- | --- |
+| 09:24:28 | `1b89d8a3` | **yes** | 5 956 ms | 1 041 MB | hydrated `f8b8e083` |
+| 09:25:21 | `8a81990e` | no | **7 ms** | 1 041 MB | inside the 300 s interval — no check, no S3 call |
+| 09:30:02 | `13260341` | **no** | **3 549 ms** | **1 181 MB** | 334 s on: TTL expired, manifest re-read, changed grid downloaded, revalidated, engines reloaded |
+
+The 09:30:02 invocation has **no `Init Duration`**, so it is the same warm
+container that had been serving the previous version for six minutes. It
+switched with **no deployment and no cold start**. `/coverage` then reported
+`version` and `engine_version` both `352810adb0c4ab34` — the files were swapped
+*and* the frozen engines were rebuilt from them, which is why both are
+reported separately.
+
+The 7 ms request at 09:25:21 is the TTL working: a warm container inside its
+interval opens no socket at all.
+
+## 6. A failed refresh preserves the previous dataset
+
+Demonstrated by making the fetch land nothing while letting every other step
+run for real (a `runpy` driver patching `recent.build_index` to a no-op):
 
 ```
-arn:aws:s3:::gatetime-artefacts-801356803040/manifest.json
-arn:aws:s3:::gatetime-artefacts-801356803040/data/stations.parquet
-arn:aws:s3:::gatetime-artefacts-801356803040/data/weather_grid.parquet
-arn:aws:s3:::gatetime-artefacts-801356803040/data/recent/*
+[FAIL] every day reported as fetched is on disk — 2026-12-18.parquet is absent
+0 fetched · 0 pruned · grid unchanged
+refresh FAILED — the index holds 9 collection days and nothing was pruned
+exit code: 1
+build_index was called 1 time(s) -> the fetch path DID run
+files lost: NONE     all surviving files byte-identical: True
 ```
 
-That is the complete set the manifest names; nothing else is added, and no
-write permission of any kind. It touches the **execution** role, not the
-deploy policy.
+The manifest is written **only** when verification passes, so a failed refresh
+leaves the previous version published and every warm container serving it. On
+the serving side the same holds: `api/artefacts.refresh()` stages, validates,
+and only then activates, keeping `.previous` as a rollback.
 
-### 3.3 Reserved concurrency cannot be set at all
+## 7. Recorded limitations
 
-`PutFunctionConcurrency` with 5 is refused:
+### 7.1 Reserved concurrency cannot be set
+
+`PutFunctionConcurrency` is refused:
 
 > Specified ReservedConcurrentExecutions for function decreases account's
 > UnreservedConcurrentExecution below its minimum value of [10].
 
-The account's **Concurrent executions quota is 10** (the usual default is
-1 000; this account is capped). AWS reserves a floor of 10 unreserved, so **no
-reserved concurrency is possible** at this quota.
+The account's concurrent-executions quota is **10** (the usual default is
+1 000). AWS reserves a floor of 10 unreserved, so **no reservation of any size
+is possible**. `CLAUDE.md` requires a reserved cap; the letter of that rule
+cannot be met without a quota increase, which was not approved. Its intent —
+a bounded blast radius — is met by the account ceiling of 10 and by API Gateway
+throttling at **5 req/s, burst 5**, both unchanged.
 
-`CLAUDE.md` requires a reserved cap and says not to leave a function
-unreserved. That rule's *intent* — a bounded blast radius — is met by two other
-limits already in force: the account's own ceiling of **10 concurrent
-executions**, and API Gateway throttling at **5 req/s, burst 5**. The letter of
-the rule cannot be met without raising the quota, which was not approved and
-which the deployment brief asked not to do unnecessarily.
+### 7.2 The 15 s timeout has 5.2 s of headroom, not more
 
-### 3.4 The refresh automation cannot run
+A cold invocation bills 9.76 s of 15 s. That is comfortable, not generous, and
+it is the figure to watch if the serving set grows. Raising the timeout would
+cost nothing extra — Lambda bills actual duration — but it loosens a bound on
+worst-case per-request billing, so it was **not** changed.
 
-`.github/workflows/refresh.yml` (18 Dec) references four files that **do not
-exist**: `scripts/34_validate_artefacts.py`, `scripts/35_publish_artefacts.py`,
-`scripts/36_verify_refresh.py` and `requirements-refresh.txt`. Numbers 34 and
-35 are now the U5 and U6 checkpoints, so those paths cannot be filled by
-renaming. The workflow also describes a `staging/ → dist/` promotion scheme in
-S3 that the U6 manifest design replaces.
+### 7.3 The publish script has not run against real S3
 
-The OIDC provider and refresh role are in place and correctly scoped, so the
-*credential* path is ready. The workflow itself is **inert**: a scheduled run
-would fail at a missing file, before any AWS call, and cost nothing. Writing
-those scripts is beyond the approved scope.
+`37_publish_artefacts.py` is proven against a fake S3 (§4.1) and its effect was
+reproduced by hand against the real bucket (§5), but the script itself has not
+executed with credentials, because this machine has none. It will run for the
+first time in GitHub Actions under `GateTimeRefreshRole`. **This is why the
+schedule stays disabled**: the first run must be a watched `workflow_dispatch`.
 
-## 4. Nothing has regressed
-
-Measured live after the code update:
-
-| route | contract | result |
-| --- | --- | --- |
-| `GET /health` | 2.0 | **200** |
-| `GET /search` | 2.0 | **200** |
-| `GET /reassess` | 2.0 | **200** |
-| `GET /replay` | 2.0 | **200** |
-| the seven new routes | — | 500, §3.1 |
-
-The v2 surface reads `dist/*`, which the execution role has always been allowed
-to read, so it is unaffected. **No rollback is required**, and rolling back
-would remove working v2 improvements (the U2b timetable) for no benefit.
-
-## 5. Measured in Lambda
-
-From the cold invocation's own `REPORT` line:
+## 8. Guardrails, confirmed unchanged
 
 | | |
 | --- | --- |
-| Init duration | **3 971 ms** |
-| Billed duration | 4 451 ms |
-| **Max memory used** | **249 MB** of 1 769 MB (14%) |
-| warm v2 `/search` | 1.56 s first, ~0.86 s after |
+| Deploy policy | `GateTimeDeployPolicy` **v9**, untouched |
+| Amplify policy | v4, untouched; still denies `amplify:UpdateApp` |
+| API Gateway throttle | burst **5**, rate **5** |
+| Service quotas | none requested, none raised |
+| Budgets | both unchanged |
+| Account plan | **Free Plan** |
+| CloudWatch Logs retention | **7 days** |
+| S3 public access | blocked; lifecycle in place |
+| DynamoDB | on-demand, TTL enabled |
+| Region | `ap-southeast-2` throughout |
+| Cost Explorer calls | **none made** this session |
+| Credentials | assumed role; root never used |
 
-249 MB against the local estimate of 394 MB — the deployed function uses *less*,
-because it had not yet loaded the U-series artefacts when it failed. This
-figure must be re-taken once §3.2 is resolved and `/feasibility` actually runs.
+Regression suite: **598 passing assertions, 0 failing**, across all 17 scripts
+run in order.
+
+## 9. Resources, with teardown
+
+### Created
+
+| resource | identifier | teardown |
+| --- | --- | --- |
+| GitHub OIDC provider | `arn:aws:iam::801356803040:oidc-provider/token.actions.githubusercontent.com` | `aws iam delete-open-id-connect-provider --open-id-connect-provider-arn <arn>` |
+| IAM role | `GateTimeRefreshRole` | `aws iam detach-role-policy --role-name GateTimeRefreshRole --policy-arn arn:aws:iam::801356803040:policy/GateTimeRefreshPolicy` then `aws iam delete-role --role-name GateTimeRefreshRole` |
+| IAM policy | `arn:aws:iam::801356803040:policy/GateTimeRefreshPolicy` | `aws iam delete-policy --policy-arn <arn>` |
+| API route `GET /coverage` | `ciyfzy1` | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id ciyfzy1` |
+| API route `GET /recommend` | `h6wy7wl` | `… --route-id h6wy7wl` |
+| API route `GET /trains/{train_number}/performance` | `kvrrrsm` | `… --route-id kvrrrsm` |
+| API route `GET /forecast` | `h7u6nyk` | `… --route-id h7u6nyk` |
+| API route `GET /stations` | `ahjf5cq` | `… --route-id ahjf5cq` |
+| API route `GET /feasibility` | `k3vkep8` | `… --route-id k3vkep8` |
+| API route `GET /legs` | `8fenc88` | `… --route-id 8fenc88` |
+| S3 objects | 17 artefacts + `manifest.json` | `aws s3 rm s3://gatetime-artefacts-801356803040/data/recent/ --recursive`; `aws s3 rm s3://gatetime-artefacts-801356803040/manifest.json` |
+
+No EC2, RDS, NAT Gateway, SNS SMS, subscription or Marketplace product was
+created. No new billable resource beyond the S3 objects above, which sit inside
+the free tier.
+
+### Changed, with rollback
+
+| resource | rollback |
+| --- | --- |
+| Lambda code → sha256 `UofN7D2e1t3K8O8WdiGMUuoIXr8Mg9BNla8RMn+JAOY=` | re-upload the previous zip and `aws lambda update-function-code` |
+| `GateTimeLambdaArtefactRead` resources | restore `Resource` to `["arn:aws:s3:::gatetime-artefacts-801356803040/dist/*", "arn:aws:s3:::gatetime-artefacts-801356803040/data/weather_hourly.parquet"]` |
+| CloudWatch log retention → 7 days | `aws logs put-retention-policy --log-group-name /aws/lambda/gatetime-api --retention-in-days <n>` |
+| `dist/timetable.parquet` → U2b rebuild with `sched_departure` | re-upload the previous object |
+| `data/weather_grid.parquet` → fresh Open-Meteo pull | re-upload the previous object, then republish the manifest |
+
+## 10. Not done
+
+The **frontend** (Amplify `gatetime-web` / `d2vbo4qpzl7vgt`) has not been
+deployed against the upgraded API. The API is complete and verified; the web
+app still points at the previous surface and does not use the four new views
+or the feasibility route.

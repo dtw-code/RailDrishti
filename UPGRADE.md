@@ -1828,3 +1828,108 @@ AWS resource is read, created or modified by the checkpoint.**
 
 Full suite green, A-series included — A1, A2 and A4 own the artefact layer and
 the cache, and are the checkpoints most exposed to these changes.
+
+---
+
+## 17. U4 deployment, and the permission nothing was checking
+
+U1–U6 are deployed and serving. `DEPLOYMENT.md` is the report; this section
+records what the deployment taught, which is mostly about assertions.
+
+### 17.1 The permission gap, and why the code was right
+
+The first live call to `/feasibility` returned 500:
+
+```
+FileNotFoundError: /tmp/gatetime-data/stations.parquet is absent
+```
+
+`GateTimeLambdaExecutionRole` allowed `s3:GetObject` on `dist/*` and
+`data/weather_hourly.parquet`. The manifest and every U-series artefact were
+outside it. The artefact layer received `AccessDenied`, swallowed it as
+designed — a freshness check that threw would turn an S3 blip into a 500 on a
+request the local artefacts could have served — and the route then failed on a
+file it was never permitted to download.
+
+**The readiness report verified the wrong role.** §4 of `U4_PREDEPLOY.md`
+checked the *deploy* policy statement by statement against every deployment
+step and never checked the *execution* role against the new serving set. The
+deployment was approved on a report that was thorough about one role and silent
+about the other.
+
+The repair is not the four resources; it is that `api/artefacts.py` now records
+`GRANTED_READ`, and U6.8b asserts that every key the manifest generator can
+emit is a key the function may read — including a collection day years ahead,
+so future manifest versions are covered by construction. An artefact added to
+the serving set without a grant now fails a checkpoint.
+
+### 17.2 The cold start nobody had measured
+
+A cold invocation billed **11 991 ms of a 15 000 ms timeout**: init 3 172 ms
+plus 8 818 ms of request work, 17 artefacts fetched one after another. Three
+seconds of headroom on a request path whose whole job is to answer before a
+deadline.
+
+Fetching through an 8-worker thread pool cut request work to 5 956 ms, a billed
+cold invocation of 9 763 ms, and 5.2 s of headroom. No AWS change, no cost.
+
+Peak memory is **1 041 MB** of 1 769 MB, and **1 181 MB** during a refresh,
+when a container briefly holds the outgoing and incoming grid together. The
+pre-deployment estimate was 394 MB, taken from a developer machine: wrong by
+2.6×, and the kind of number that should never have been carried into a
+readiness report without being labelled as an estimate.
+
+### 17.3 A fifth assertion that described the machine
+
+Running the suite in order after the refresh, U2.8 failed:
+
+```
+[FAIL] the whole-index load is NOT on the request path — 0.69 s against 1.1 s
+```
+
+U2 passed alone and failed after U1. The assertion was
+`cold_rec < load_s / 2` — a ratio of two wall-clock timings. Run U1 first and
+the whole-index load is already in the page cache, the ratio collapses, and a
+correct request path reports a regression it does not have. Its own adjacent
+note admitted the numbers were not transferable, and it asserted on them
+anyway.
+
+The property is structural and says the same thing on any machine: the request
+path reads **3 757 rows of 1 570 273**, 0.24% of the index. That is now what is
+asserted; the timings are printed for orientation and tested only against the
+fixed 8 s bar, never against each other.
+
+Five instances now, of the same defect: T1, both tiers' leak checks, U3, U5,
+and this. The pattern is an assertion whose subject is the run rather than the
+behaviour — prose, data, or the machine. The question that catches it is
+whether the assertion would still mean the same thing on a different day, on a
+different computer, with a different dataset.
+
+### 17.4 The refresh was inert, and said it was finished
+
+`.github/workflows/refresh.yml` referenced four files that did not exist, while
+§13 called the refresh finished. A cron that fires a workflow nobody has
+watched run is how that survives a month unnoticed. The three scripts are now
+written (36, 37, 38 — 34 and 35 being the U5 and U6 checkpoints), the schedule
+is **commented out** until a watched `workflow_dispatch` run succeeds, and
+U6.8b asserts that every file the workflow runs exists and that the cron is
+still disabled.
+
+### 17.5 What the refresh demonstration actually showed
+
+A real Open-Meteo re-pull changed the grid and the manifest version
+`f8b8e083` → `352810ad`. One container:
+
+- **09:24:28** cold, hydrated `f8b8e083`, 5 956 ms
+- **09:25:21** warm, **7 ms** — inside the 300 s interval, no socket opened
+- **09:30:02** warm, **3 549 ms**, no `Init Duration` — TTL expired, manifest
+  re-read, changed grid fetched, revalidated, engines reloaded
+
+The same container that had served the old version for six minutes switched
+with no deployment. The first attempt at this proved nothing: the verifier
+reported success in 4 s, which was a *cold* container hydrating from a bucket
+that already held the new data. A cold container getting new data says nothing
+about the refresh mechanism. Only the absence of `Init Duration` on the
+09:30:02 line makes it a demonstration rather than a coincidence — which is why
+`/coverage` reports `version` and `engine_version` separately, and why
+`38_verify_refresh.py` requires both.
