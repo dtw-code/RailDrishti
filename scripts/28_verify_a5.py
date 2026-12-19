@@ -57,9 +57,21 @@ def get(url, headers=None, method="GET", timeout=40):
                                  headers=headers or {"accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, dict(r.headers), r.read().decode("utf-8")
+            return r.status, dict(r.headers), _body(r.read())
     except urllib.error.HTTPError as e:
-        return e.code, dict(e.headers), e.read().decode("utf-8")
+        return e.code, dict(e.headers), _body(e.read())
+
+
+def _body(raw: bytes):
+    """Text where it is text, bytes where it is not.
+
+    The bundle gained an image at R1. Decoding that as UTF-8 raises, so the
+    whole verification would fall over on a file it has nothing to say about.
+    """
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
 
 
 def main() -> int:
@@ -90,8 +102,14 @@ def main() -> int:
     for f in APP["files"]:
         status, headers, body = get(f"{origin}/{f}")
         served[f] = body
-        local = (ROOT / "web" / f).read_text("utf-8")
-        same = body.replace("\r\n", "\n") == local.replace("\r\n", "\n")
+        if isinstance(body, bytes):
+            # An image is compared byte for byte; there are no line endings
+            # to normalise and any difference at all is a different file.
+            local_b = (ROOT / "web" / f).read_bytes()
+            same = body == local_b
+        else:
+            local = (ROOT / "web" / f).read_text("utf-8")
+            same = body.replace("\r\n", "\n") == local.replace("\r\n", "\n")
         check(f"{f} is served and identical to the repository",
               status == 200 and same, f"{status}, {len(body)} bytes")
     status, headers, _ = get(f"{origin}/")
@@ -117,7 +135,10 @@ def main() -> int:
     section("2. no credential is exposed")
     # ----------------------------------------------------------------------
     import re
-    blob = "\n".join(served.values())
+    # Only the text files can carry a credential a reader would find; an
+    # image is excluded rather than coerced, so nothing is silently skipped
+    # by accident.
+    blob = "\n".join(v for v in served.values() if isinstance(v, str))
     leaks = re.findall(r"(AKIA[0-9A-Z]{16}|aws_secret[^\s\"']*|x-api-key"
                        r"|Authorization\s*:)", blob, re.I)
     check("nothing credential-shaped in the hosted bundle", not leaks, str(leaks[:3]))
