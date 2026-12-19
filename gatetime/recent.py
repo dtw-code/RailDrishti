@@ -60,6 +60,14 @@ PAIR_COLUMNS = KEY + [
     "origin_seq", "dest_seq", "sched_departure", "sched_arrival",
     "origin_departure_delay", "dest_actual_arrival", "dest_arrival_delay_min",
     "dest_arrival_reported",
+    # Added at U5 for connecting journeys. The recommender needs the origin's
+    # DELAY; a connection needs the origin's TIMESTAMP -- the moment the
+    # outgoing train actually left the interchange is one half of every
+    # transfer comparison, and a delay in minutes cannot be compared against an
+    # incoming arrival without reconstructing it. Additive: no v2 route reads
+    # this frame, and `reliability.recent_block` ignores the new columns.
+    "origin_actual_departure", "origin_sched_arrival",
+    "origin_departure_reported",
 ]
 
 STATUS_COMPLETED = "completed"
@@ -225,6 +233,33 @@ def load_for_pair(origin: str, dest: str, days: list[dt.date] | None = None,
     codes = [str(origin).strip().upper(), str(dest).strip().upper()]
     return _read_filtered(_days_to_read(days, n_days, data_dir),
                           [("station_code", "in", codes)], data_dir)
+
+
+def load_for_trains_at(train_numbers, codes, days: list[dt.date] | None = None,
+                       n_days: int | None = None,
+                       data_dir: Path | None = None) -> pd.DataFrame:
+    """Named trains, at named stations only. What a connecting journey reads.
+
+    A four-leg itinerary needs four trains at five stations. Four separate
+    `load_for_pair` calls would read every collection file four times; both
+    predicates pushed down together read each file ONCE and materialise at most
+    a few hundred rows. pyarrow conjoins a list of filter tuples with AND, so
+    `train_number in [<=4] AND station_code in [<=5]` is one predicate.
+
+    Both lists are required and both are narrow. Passing an empty list would
+    push down a predicate that matches nothing, which is a silent empty result
+    rather than an error, so it is refused here instead.
+    """
+    trains = [str(t).strip().upper() for t in train_numbers if str(t).strip()]
+    stns = [str(c).strip().upper() for c in codes if str(c).strip()]
+    if not trains or not stns:
+        raise ValueError(
+            "load_for_trains_at needs at least one train and one station; an "
+            "empty list pushes down a predicate that matches nothing.")
+    return _read_filtered(_days_to_read(days, n_days, data_dir),
+                          [("train_number", "in", sorted(set(trains))),
+                           ("station_code", "in", sorted(set(stns)))],
+                          data_dir)
 
 
 def load_days(days: list[dt.date] | None = None,
@@ -420,6 +455,10 @@ def eligible_trains(stops: pd.DataFrame, origin: str, dest: str) -> pd.DataFrame
         "scheduled_departure_org": "sched_departure",
         "scheduled_arrival_dst": "sched_arrival",
         "departure_delay_min_org": "origin_departure_delay",
+        # U5: the outgoing side of a transfer.
+        "actual_departure_org": "origin_actual_departure",
+        "scheduled_arrival_org": "origin_sched_arrival",
+        "departure_reported_org": "origin_departure_reported",
         # The delay that decides a deadline is the one at the TRAVELLER's
         # destination, which is often mid-route. Carrying the final stop's
         # delay instead would answer a question about a city they are not
@@ -428,12 +467,9 @@ def eligible_trains(stops: pd.DataFrame, origin: str, dest: str) -> pd.DataFrame
         "arrival_delay_min_dst": "dest_arrival_delay_min",
         "arrival_reported_dst": "dest_arrival_reported",
     })
-    cols = KEY + ["train_name", "category", "status", "origin_code",
-                  "dest_code", "origin_seq", "dest_seq", "sched_departure",
-                  "sched_arrival", "origin_departure_delay",
-                  "dest_actual_arrival", "dest_arrival_delay_min",
-                  "dest_arrival_reported"]
-    return out[cols].sort_values(["train_number", "start_date"]).reset_index(drop=True)
+    return (out[PAIR_COLUMNS]
+            .sort_values(["train_number", "start_date"])
+            .reset_index(drop=True))
 
 
 def pair_timetable(stops: pd.DataFrame, origin: str, dest: str) -> pd.DataFrame:

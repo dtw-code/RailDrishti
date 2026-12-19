@@ -24,6 +24,7 @@
     <button type="button" data-tab="assess" role="tab" aria-selected="true">Deadline risk</button>
     <button type="button" data-tab="recommend" role="tab" aria-selected="false">Recent performance</button>
     <button type="button" data-tab="report" role="tab" aria-selected="false">Train report</button>
+    <button type="button" data-tab="connect" role="tab" aria-selected="false">Check feasibility</button>
   </nav>
 
   <div data-panel="assess">
@@ -127,6 +128,36 @@
 
     <section id="perf-status" class="status" role="status" aria-live="polite"></section>
     <section id="perf-out" class="perf-out" hidden></section>
+  </div>
+
+  <div data-panel="connect" hidden>
+    <p class="panel-lead">A journey with changes is only as reliable as its
+      weakest connection. This reconstructs the last few comparable journeys
+      end to end and counts how many would have held together — never by
+      multiplying the connections’ success rates together.</p>
+
+    <form class="chart-head" id="cx-form" novalidate>
+      <div class="field">
+        <label for="cx-date">Leaving on</label>
+        <input type="date" id="cx-date" required>
+      </div>
+      <div class="field">
+        <label for="cx-journeys">Journeys to reconstruct</label>
+        <input type="number" id="cx-journeys" value="5" min="1" max="10" step="1">
+      </div>
+    </form>
+
+    <ol class="legs" id="cx-legs" aria-label="Your legs"></ol>
+
+    <div class="leg-controls">
+      <button type="button" id="cx-add">Add an interchange</button>
+      <button type="button" id="cx-remove">Remove the last</button>
+      <button type="button" id="cx-go" class="primary">Check feasibility</button>
+    </div>
+    <p class="leg-note" id="cx-shape"></p>
+
+    <section id="cx-status" class="status" role="status" aria-live="polite"></section>
+    <section id="cx-out" class="cx-out" hidden></section>
   </div>
 
   <footer class="colophon">

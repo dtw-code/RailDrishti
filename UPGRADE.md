@@ -312,6 +312,7 @@ REQUEST PATH (Lambda, no network beyond S3/DynamoDB)
 | `gatetime/reliability.py` | feature 2's recommender: observed success rate against a deadline, median / worst recent delay, buffer, and the separate buckets for cancelled, diverted and missing |
 | `gatetime/wxgrid.py` | grid snapping, the national grid build, and point-in-time matching of a stop's actual (or scheduled) passage hour to a grid cell-hour |
 | `api/upgrade.py` | the new routes, kept out of `api/main.py` so the frozen routes stay auditable |
+| `gatetime/connect.py` | **added 19 Dec (§14)** — feature 6: multi-train journey reconstruction in chronological alignment, and the per-connection and whole-journey counts |
 
 `gatetime/warnings.py` gains fog warnings for an arbitrary route — and the
 `station`/`waypoint` defect is fixed there, with a regression assertion.
@@ -479,6 +480,12 @@ Each has a script under `scripts/`, runs its own assertions, and is committed
 only when green, alongside the full regression suite. **U1–U3 touch no AWS
 resource and cost nothing. Only U4 deploys, and only with your approval and a
 pre-deployment report.**
+
+> **Amended 19 Dec 2026.** A fifth checkpoint, **U5 — multi-train journey
+> feasibility**, was added after U3 closed and is specified in full in §14. It
+> is local, costs nothing and creates no AWS resource, and §14.9 proposes
+> running it **before** the U4 deployment so there is one deployment rather
+> than two. U1, U2, U2b and U3 are closed; U4 is written and awaiting approval.
 
 ### U1 — data foundation (local, no AWS, no deploy)
 
@@ -993,6 +1000,13 @@ never be handed a v3 body.
 | `GET /stations?q&limit` | 5 | the nationwide station master |
 | `GET /coverage` | — | what these routes can and cannot answer, stated rather than inferred |
 
+Two more join them at U5 (§14), additive and still `"3.0"`:
+
+| route | feature | what it answers |
+| --- | --- | --- |
+| `GET /feasibility?date&leg&buffer&journeys` | 6 | whether a 2–4 leg connecting journey would have completed on the last 4–5 comparable journeys |
+| `GET /legs?from&to&date` | 6 | the candidate trains for one leg, so the leg builder can populate its selects |
+
 The request path still makes **no outbound call**: asserted by running the
 checkpoint with fetching refused and every route still answering 200, and by a
 source check that the serving module contains no HTTP client call. The A3
@@ -1124,3 +1138,425 @@ This is the decision to settle before U4, because U4's deploy order depends on
 it — and on one hard constraint U2b created: **artefacts must be uploaded
 before code**, since a `timetable.parquet` without `sched_departure` is refused
 at cold start rather than served.
+
+---
+
+## 14. U5 — multi-train journey feasibility (NEW, 19 Dec 2026)
+
+A sixth feature, requested after U3 closed: **Check Feasibility** for a journey
+made of up to four connecting train legs across up to three interchange
+stations — `A → B → C → D → E`. The traveller picks a train per leg and a
+required transfer buffer per interchange; GateTime reconstructs the last 4–5
+*comparable whole journeys* and reports whether each connection, and the
+journey as a whole, would actually have worked.
+
+This is the first feature in the project whose unit of evidence is **a journey,
+not a train**. Everything else here scores one train against one deadline. That
+difference is where every design decision below comes from.
+
+### 14.1 The data supports it — VERIFIED today
+
+Probed against the live 10-day index (`data/recent/`, 2026-12-08 … 2026-12-17):
+
+| claim | measurement |
+| --- | --- |
+| The interchange needs the incoming train's **actual arrival** and the outgoing train's **actual departure** at the same station | both columns are present per stop row; at CNB across 10 days, **84.6 %** of rows carry an actual arrival and **84.8 %** an actual departure |
+| Enough comparable journeys exist | LKO→CNB has 53 trains / 214 runs; CNB→NDLS has 38 trains / 255 runs. Train 12419 has **10 consecutive completed** LKO→CNB runs, and 12561 **10 consecutive** CNB→NDLS runs |
+| A real worked case exists for the demo | **LKO → CNB on 12419** (sched arr Kanpur 07:31) → **CNB → NDLS on 12561** (sched dep Kanpur 09:40), scheduled transfer **129 min**. Observed actual transfers over the 10 journeys in the index: 92, 160, 221, 97, 85, 148, 138, 158, 174, 246 min — median **153**, min **85**, max **246**. At a 120-minute required buffer that is **7 made, 3 missed** — a mixed result rather than a flattering one. (A first draft of this row named 14123 as the connecting train; 14123 leaves Kanpur at 09:50 but runs to Chitrakoot, not Delhi, so it is not a connection to NDLS at all. Corrected against the index before anything was built.) |
+| The multi-day trap is real and present | 12561 is itself the trap: it departs Kanpur at 09:40 on dates whose `start_date` is **the day before**. Any alignment that keys on `start_date` pairs the wrong runs — so the worked case and the alignment test are the same case |
+
+**Nothing new is fetched.** No new artefact, no new upstream source, no
+RailRadar quota, no change to the build or refresh scripts. The feature is a
+new reading of the index U1 already built.
+
+### 14.2 The one rule that defines this feature
+
+> **A journey is the unit. Connection rates are never multiplied.**
+
+Your brief states this and it is the single easiest thing to get wrong, so it is
+stated as a rule, implemented as a rule, and asserted as a rule.
+
+Two connections that each succeed on 4 of 5 journeys do **not** give
+`0.8 × 0.8 = 64 %`. If the two misses fall on different journeys the truth is
+**3 of 5**; if they fall on the same journey it is **4 of 5**. Both are
+consistent with the per-connection counts and the product is neither. The
+overall figure is therefore counted by walking each reconstructed journey end
+to end and asking whether *that journey* completed — never by combining rates,
+and never by mixing a leg from one date with a leg from another.
+
+### 14.3 Chronological alignment — PROPOSED, and the crux
+
+A journey instance is anchored on the **first leg's departure from the
+traveller's own boarding station**, which is the U2b anchor rule extended from
+one leg to four. `start_date` is never the anchor: it is the date the train left
+*its own* origin, and §11 records what keying on it already cost this project
+once.
+
+For a journey instance anchored on date `d`:
+
+1. **Leg 1** is a completed run of train `T1` whose scheduled departure at `A`
+   falls on `d`. The last `n` such runs, newest first, give the `n` instances.
+2. **Leg `k+1`** is the run of train `T(k+1)` whose **scheduled departure at the
+   interchange** equals the itinerary's own scheduled connection, placed on that
+   instance's absolute timeline. It is selected on the *schedule*, because the
+   question being asked is whether the traveller's chosen itinerary works — not
+   whether some other train could have been caught instead.
+3. The comparison is then between two **absolute timestamps**: the incoming
+   run's `actual_arrival` at the interchange and the outgoing run's
+   `actual_departure` at the same station. No clock-time arithmetic, no date
+   arithmetic, and so overnight connections, day-spanning legs and trains whose
+   `start_date` precedes the interchange by a day or two all fall out correctly
+   rather than needing a special case.
+
+A connection is **made** when
+`actual_departure − actual_arrival ≥ required_buffer_min`. The buffer is the
+traveller's own number and it is applied at exactly one place.
+
+**Rejected:** selecting the outgoing run as "whichever train of `T(k+1)`
+departed next after the incoming train arrived". It silently re-plans the
+itinerary — on a bad day it would find the *following* day's service and call
+the connection made.
+
+### 14.4 Per-leg dates — PROPOSED
+
+The brief asks for a travel date per leg. One date is accepted at the origin
+and **every later leg's date is derived** from the itinerary's own scheduled
+connections, then reported per leg as `leg_date` and `day_offset`. A per-leg
+date may be supplied as an override; if it contradicts the derived date the
+response is **422 naming the leg and both dates**.
+
+Independent per-leg dates are refused rather than honoured because they let a
+traveller describe an itinerary that cannot exist — boarding at `C` the day
+before arriving there — and the engine would then answer a question about a
+journey nobody can take.
+
+### 14.5 What is reused, and what is new
+
+Reuse is the point: this feature adds **one module and one route**.
+
+| reused | how |
+| --- | --- |
+| `recent.load_for_pair` / `_read_filtered` | the predicate pushdown. A 4-leg request reads each collection file **once** with `train_number in [≤4]` **and** `station_code in [≤5]` pushed down together, rather than four pair loads |
+| `recent.eligible_trains` | per-leg run discovery, unchanged in meaning |
+| `recent.trips` | the **leak-free completion definition** — `status == "completed"` **and** a recorded arrival **and** before the knowledge boundary — applied at each interchange instead of at the final stop |
+| `recent._final_stop` / `drop_duplicates(keep=…)` | the whole-row selection rule, so a station called at twice on one run contributes one row and not a column-wise blend. The NaN-skipping leak found twice in this project is not reintroduced |
+| `schedule.rebase_leg` | placing the itinerary on the requested journey date, anchored on the boarding station |
+| `reliability.recent_block` vocabulary | the four `data_status` values, the `excluded` buckets, `"k of n"` as a **string**, `recommendable`, `window_days` / `window_note` — the same words mean the same things on this route |
+| `routewx.route_forecast` | called once per leg; warnings carry a leg label. Cell-scoping and `stations_in_cell` are already correct (§12) |
+| `warnings.Warning` + `context.build_context` | the four claim kinds and the dedupe, verbatim |
+| `perf.reports_for_train` | untouched. A leg's deep dive links to `/trains/{n}/performance` rather than re-deriving it |
+| `wxgrid`, `stations`, `api.v3.state()`, `_station`, `_date`, `_envelope` | verbatim |
+| `web/v3.js` url builders + `views.js` panel machinery | a fourth panel, same no-build frontend |
+
+| new | size |
+| --- | --- |
+| `gatetime/connect.py` | the journey reconstruction and the connection statistics. The only new engine |
+| `GET /feasibility` | one route in `api/v3.py` |
+| `GET /legs` | candidate trains for one leg, so the UI can populate its selects. It is `recent.pair_timetable` + `schedule.rebase_frame` and nothing else |
+| `web/` — a **Check feasibility** panel | leg builder, connection table, per-journey strip |
+
+**Two small additive changes to existing code**, both outside the frozen set:
+
+1. `recent.PAIR_COLUMNS` gains `origin_actual_departure` and
+   `origin_departure_reported`. `eligible_trains` already carries the origin's
+   *delay*; a connection needs the origin's **timestamp**. Three lines in the
+   rename map, and the v2 routes do not read this frame.
+2. `recent.load_for_trains_at(trains, codes)` — one narrow loader beside the two
+   that exist, so a 4-leg request is one pass per file.
+
+**Untouched:** Tier 1, Tier 2, all four v2 routes, `config.WAYPOINTS`, the build
+scripts, the refresh script, every artefact.
+
+### 14.6 The route
+
+`GET /feasibility`, declaring `contract_version: "3.0"` — **additive**. It adds
+a route to a version rather than opening a version: no existing client's
+response changes a byte, the four v3 rules in §3.4 govern it unchanged, and the
+v2 byte-identity assertions keep holding. A new version number would imply the
+existing v3 responses had changed, and they have not.
+
+```
+GET /feasibility
+  ?date=2026-12-20
+  &leg=LKO-CNB-12419            (repeated, 2 to 4 times, FROM-TO-TRAIN)
+  &leg=CNB-NDLS-12561
+  &buffer=120                   (repeated, one per interchange)
+  &journeys=5                   (4 or 5, default 5)
+```
+
+The `+`-encoding rule of A5/U3.4 applies to any timestamp parameter on this
+route exactly as it does on the others, re-asserted against the new builder in
+`web/v3.js`.
+
+Response, with nothing merged that should not be:
+
+```json
+{ "contract_version": "3.0",
+  "itinerary": {
+    "stations": ["LKO", "CNB", "NDLS"],
+    "journey_date": "2026-12-20",
+    "legs": [{"seq": 1, "from": "LKO", "to": "CNB", "train_number": "12419",
+              "leg_date": "2026-12-20", "day_offset": 0,
+              "sched_departure": "...", "sched_arrival": "..."}],
+    "interchanges": [{"at": "CNB", "station_name": "KANPUR CENTRAL",
+                      "in_train": "12419", "out_train": "12561",
+                      "scheduled_transfer_min": 129.0,
+                      "required_buffer_min": 120.0}] },
+
+  "connections": [
+    { "at": "CNB", "scheduled_transfer_min": 129.0,
+      "required_buffer_min": 120.0,
+      "observed": { "journeys": 10, "made": 8, "missed": 2,
+                    "insufficient": 0,
+                    "min_transfer_min": 89.0, "max_transfer_min": 187.0,
+                    "median_transfer_min": 144.5 },
+      "observed_success_rate": "8 of 10",
+      "data_status": "complete_recent_record",
+      "transfers": [
+        { "anchor_date": "2026-12-11",
+          "in_actual_arrival": "2026-12-11T08:31:00+05:30",
+          "out_actual_departure": "2026-12-11T10:00:00+05:30",
+          "actual_transfer_min": 89.0, "made": false,
+          "shortfall_min": 31.0,
+          "reason": "the incoming train arrived 60 min late, leaving 89 min against a 120 min buffer" } ] } ],
+
+  "riskiest_connection": { "at": "CNB", "why": "fewest made of the journeys reconstructed, and the smallest minimum observed transfer" },
+
+  "journeys": [
+    { "anchor_date": "2026-12-11", "outcome": "connection_missed",
+      "first_failure_at": "CNB", "connections_made": 0,
+      "connections_total": 1 } ],
+
+  "overall": {
+    "journeys_reconstructed": 10, "journeys_attempted": 10,
+    "journeys_complete": 8,
+    "overall_success_rate": "8 of 10",
+    "basis": "counted over whole reconstructed journeys, in chronological alignment; never a product of per-connection rates",
+    "data_status": "complete_recent_record",
+    "verdict": "..." },
+
+  "weather": { "legs": [{"seq": 1, "warnings": []}] },
+  "warnings": [], "context": [], "thin_record_policy": { }
+}
+```
+
+### 14.7 Acceptance criteria — `scripts/34_checkpoint_U5.py`
+
+Each is an assertion, not a hope. The checkpoint runs locally with
+`GATETIME_OFFLINE=1` and touches no AWS resource.
+
+1. **The worked case in §14.1 reproduces exactly.** 12419 → 12561 at CNB over
+   the 10-day index gives the ten actual transfers listed there, median 153,
+   min 85, max 246, and **7 of 10** at a 120-minute buffer. Arithmetic
+   reproduced from the raw timestamps in the assertion itself, not from the
+   engine's own output.
+2. **No multiplication.** A constructed three-leg case where each connection
+   is made on 4 of 5 journeys but the two misses fall on *different* journeys:
+   the response must say **3 of 5** overall. The product, 64 %, must appear
+   nowhere, and a source check asserts the module contains no multiplication of
+   two success rates.
+3. **Chronological alignment is on absolute timestamps.** An itinerary whose
+   outgoing leg has a `start_date` a day before its interchange departure
+   (12561 at CNB) aligns to the correct run. A deliberately `start_date`-keyed
+   alternative is computed in the test and shown to differ, so the assertion is
+   not vacuous.
+4. **Insufficient data is never a failure.** A journey with any leg absent,
+   cancelled, diverted, partially cancelled or lacking a recorded time is
+   `incomplete_record`: excluded from **both** the numerator and the
+   denominator of `journeys_complete`, counted in its own bucket, and named in
+   the response. A cancellation carries the reason `connecting train
+   cancelled`; an absent record carries `no record`, and the two are never
+   conflated.
+5. **The buffer is the only lever.** Re-running the same itinerary at 60, 120
+   and 180 minutes changes `made` / `missed` and the reasons, and changes
+   **nothing else** — the observed transfer minutes are bit-identical across
+   the three runs.
+6. **A warning never changes a number.** The fog-mutation test of U2.4 / U3.5
+   extended to this route: the grid is set to 10 m visibility at every
+   cell-hour and every number in the response is bit-identical with only
+   `weather` and `warnings` differing.
+7. **"k of n" stays a count.** `observed_success_rate` and
+   `overall_success_rate` are strings; no float anywhere mixes recent and
+   historical evidence; the renderer contains no `parseFloat` / `parseInt`, as
+   U3.7 already asserts for the other panels.
+8. **Thin records.** Fewer than four reconstructable journeys is
+   `thin_recent_record` or `no_recent_record`, shown with its counts, never
+   padded, never hidden, and not feasibility-rated — the §12 rule, reused
+   unchanged with "journeys" in place of "trips".
+9. **Limits enforced.** 2–4 legs, 1–3 interchanges, buffers one per
+   interchange; a mismatched count, a repeated station, a leg whose `to` is not
+   the next leg's `from`, or a train that never ran that leg is **422 naming
+   the leg**.
+10. **The request path still opens no socket**, and the four v2 routes are
+    still byte-identical.
+11. **Cold-path timing** for a 4-leg, 5-journey request, reported in seconds.
+    **If it exceeds 8 s the U4 deployment plan must carry the timeout change**,
+    which is the same gate U2.8 set.
+12. Full regression suite (`00`, `11`–`16`, `24`, `30`, `32`) green.
+
+### 14.8 Stated limitations, before anything is built
+
+- **The window is 10 collection days.** A journey whose legs are not all daily
+  services cannot reach five comparable instances inside it. That is reported
+  as `thin_recent_record` with the per-leg counts, not worked around. The
+  honest fix is a longer window, which is `config.RECENT_DAYS` and ~1.7 MB per
+  extra day.
+- **~15 % of stop rows carry no actual time.** Every one of those is an
+  `insufficient` journey, not a missed connection.
+- **Diversions are a status, not a path.** The index says a run was diverted; it
+  does not say where it went. A diverted leg is excluded with that reason and
+  no claim is made about whether the interchange was served.
+- **Weather is contextual here as everywhere.** Adverse forecasts along the
+  whole journey are shown per leg. No connection outcome, transfer minute or
+  feasibility count is derived from them.
+- **This is historical reconstruction, not live prediction.** It answers "would
+  this itinerary have worked on the last few comparable days", which is
+  Tier 1's question shape, not Tier 2's.
+
+### 14.9 Where U5 sits in the order — PROPOSED
+
+**U5 before the U4 deployment, not after.** U5 is local, costs nothing, creates
+no AWS resource and needs no approval; deploying twice would mean two
+approvals, two IAM derivations and two sets of post-deploy measurements for the
+same outcome. Running U5 first makes U4 one deployment of **seven** v3 routes
+instead of five, and the only amendment the pre-deployment report needs is the
+API Gateway route count — 7 routes rather than 5, still $0.00 to create, still
+no new resource type.
+
+Revised order: **U5 (local) → U4 (deploy, on approval)**. The U4 report's
+§0 table and §3 route list are amended at that point and re-presented, since
+`CLAUDE.md` requires the report to describe what is actually being deployed.
+
+---
+
+## 15. U5 result — connecting journeys, and an assertion about the calendar
+
+`scripts/34_checkpoint_U5.py`: **57 checks green, zero failures, 3 stated
+limitations.** Full regression suite green — `00`, `11`–`16`, `24` (frontend),
+`30` (U2), `32` (U3). Local only, run with `GATETIME_OFFLINE=1`. **No AWS
+modification of any kind, and no new artefact, upstream source or quota.**
+
+### What shipped
+
+| | |
+| --- | --- |
+| `gatetime/connect.py` | the only new engine: journey reconstruction, per-connection counts, whole-journey feasibility |
+| `GET /feasibility` | 2–4 legs, 1–3 interchanges, a buffer per interchange, 1–10 journeys. `contract_version: "3.0"`, additive |
+| `GET /legs` | the leg builder's lookup: `recent.pair_timetable` + `schedule.rebase_frame`, no scoring |
+| `web/` — **Check feasibility** | a fourth panel: leg builder, per-connection table, per-journey strip, weather per leg. Still no build step, still five files, still no npm |
+| `recent.PAIR_COLUMNS` + `load_for_trains_at` | the two additive changes §14.5 proposed, and the only existing code touched |
+
+Everything else §14.5 listed as reused was reused as listed. Tier 1, Tier 2 and
+all four v2 routes are untouched, and `/search` is asserted byte-identical
+between warm calls with the new routes mounted beside it.
+
+### The worked case, reproduced from raw timestamps
+
+LKO → CNB on 12419, change at Kanpur, CNB → NDLS on 12561. The checkpoint
+recomputes all ten transfers directly from the stop rows' own timestamps and
+asserts the engine agrees, so the test does not grade the engine against
+itself.
+
+| | |
+| --- | --- |
+| Scheduled transfer | **129 min** |
+| Observed, 10 journeys | 92, 160, 221, 97, 85, 148, 138, 158, 174, 246 min |
+| min / median / max | **85 / 153 / 246** |
+| At a 120-min buffer | **7 of 10 made** — and 7 of 10 whole journeys complete |
+| At 60 / 180 min | 10 of 10 / 2 of 10, with the observed minutes **bit-identical** across all three |
+
+12561's `start_date` is the day *before* it calls at Kanpur on every one of
+those ten journeys, so the worked case and the alignment test are one case: an
+alignment keyed on `start_date` pairs the wrong runs, and this one does not.
+
+### The product rule, tested both ways
+
+A constructed three-leg journey where each connection is made on **4 of 5**
+journeys:
+
+| where the two misses fall | per-connection | product would say | **GateTime says** |
+| --- | --- | --- | --- |
+| different journeys | 4 of 5 and 4 of 5 | 3.2 of 5 (64 %) | **3 of 5** |
+| the same journey | 4 of 5 and 4 of 5 | 3.2 of 5 (64 %) | **4 of 5** |
+
+The same per-connection counts, two different truths, and the product is
+neither. The checkpoint also greps the engine's source for the multiplication
+of any two rates and finds none.
+
+### Three defects the assertions found
+
+1. **A negative transfer was reported as a transfer time.** On 2026-12-17 the
+   incoming train reached Delhi 318 minutes late and the connecting train had
+   left 185 minutes earlier, so the engine reported `min_transfer_min: -185.0`
+   among "minimum, maximum and median observed transfer times" and a reason
+   reading "leaving -185 min against a 60 min buffer". The observation is real
+   and correctly aligned, so it stays in the figures — dropping the worst day
+   would flatter the median — but it now carries `departed_before_arrival`, a
+   note explaining why a figure below zero appears, and its own sentence:
+   *"the connecting train had already left 185 min earlier — there was no
+   transfer to make."*
+2. **A second CSS breakpoint written in pixels.** The new panel added
+   `@media (max-width: 420px)`, which A5's "no fixed pixel width" check reads
+   as a fixed element width — and which gave the page two different ideas of
+   "narrow". Folded into the existing `30rem` breakpoint. The comment
+   *explaining* the fix then failed the same check by quoting the pixel value,
+   which is this project's own lesson about assertions a comment can fail,
+   learned a third time.
+3. **The checkpoint's own socket test measured the wrong thing.** Refusing
+   `socket.socket` around a `TestClient` call fails on the test client's own
+   transport, not on the route. Rewritten to go through `api.main.handler` with
+   a synthetic HTTP-API event, which is A3's method; both new routes then
+   answer 200 with the network removed and **zero** socket attempts.
+
+### One correction to a closed checkpoint, which U5 did not cause
+
+U3.8 asserted `"to fetch: 0"` — that the refresh, run against an up-to-date
+index, downloads nothing. That was true on 18 Dec because the index was level
+with upstream *that day*. It is an assertion about the calendar, not about the
+mechanism: one new collection day published upstream (2026-12-18) turned it red
+with nothing in the project having changed.
+
+Corrected to assert what the refresh actually promises — that the number of
+days it will fetch is the number of upstream days the index does not hold, and
+never a day it already holds — which is true whatever day it runs on. The
+mechanism itself was not touched and was never wrong.
+
+U3's "all three views are reachable" also needed updating, and that one **was**
+caused by U5: the page has four views now. Rewritten to assert that every tab
+has a panel and every panel a tab, so a fifth view will not need it touched
+again.
+
+### Measured
+
+| route | warm |
+| --- | --- |
+| `/feasibility`, 2 legs, 5 journeys | **0.87 s** |
+| `/feasibility`, 4 legs, 5 journeys | **1.52 s** |
+| `/legs` | **0.32 s** |
+
+A four-leg request reads each collection file once with
+`train_number in [≤4] AND station_code in [≤5]` pushed into the Parquet reader,
+plus one per-train read per leg for the route's weather. Well inside the 15 s
+function timeout, so **U4 still needs no timeout change** — but these are
+developer-machine seconds and U4 must re-measure both routes on a cold
+container, exactly as §12's limitation says.
+
+### Stated limitations
+
+The three from §14.8 that survive contact with the data, printed by the
+checkpoint itself:
+
+1. **The window is 10 collection days**, so a journey whose legs are not all
+   daily services cannot reach five comparable instances. Reported per
+   connection as a thin record with its own counts, never padded.
+2. **A diversion is a status, not a path.** The index says a run was diverted,
+   not where it went, so such a leg is excluded with that reason and no claim
+   is made about whether it served the interchange.
+3. **Developer-machine seconds**, as above.
+
+### What U4 inherits
+
+Two more API Gateway routes — **seven, not five**. Non-billable to create, no
+new resource type, no new artefact to upload, deployment cost still **$0.00**.
+`U4_PREDEPLOY.md` is amended at its §0 and §3 and re-presented for approval
+before anything is deployed.

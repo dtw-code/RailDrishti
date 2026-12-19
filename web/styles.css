@@ -578,3 +578,112 @@ button[disabled] { background: var(--unlit); cursor: progress; }
   .tabs { flex-wrap: wrap; }
   .stops { font-size: 0.78rem; }
 }
+
+/* ---- feature 6: connecting journeys ------------------------------------ */
+
+.legs { list-style: none; margin: 0 0 0.6rem; padding: 0; }
+
+.leg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.9rem;
+  align-items: flex-end;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--rule, #d9d4cb);
+}
+
+.leg-label {
+  flex: 0 0 100%;
+  margin: 0;
+  font-family: "IBM Plex Sans Condensed", system-ui, sans-serif;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.72rem;
+  color: var(--muted, #6a6257);
+}
+
+.leg-row .field { margin: 0; }
+.leg-row input[readonly] { background: #efece6; color: #6a6257; }
+
+.leg-hint {
+  flex: 0 0 100%;
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted, #6a6257);
+}
+
+.leg-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0; }
+.leg-note { margin: 0.2rem 0 0.8rem; font-size: 0.85rem; color: var(--muted, #6a6257); }
+
+.cx-head {
+  padding: 0.9rem 1rem;
+  margin: 0.6rem 0 1rem;
+  border-left: 4px solid var(--rule, #d9d4cb);
+  background: #faf8f4;
+}
+.cx-head[data-aspect="good"] { border-left-color: #2f6f4f; }
+.cx-head[data-aspect="bad"] { border-left-color: #9c3a2e; }
+.cx-head[data-aspect="unknown"] { border-left-color: #8a8276; }
+
+.cx-head-label,
+.cx-head-sub { margin: 0; font-size: 0.78rem; color: var(--muted, #6a6257);
+  text-transform: uppercase; letter-spacing: 0.06em; }
+.cx-head-sub { text-transform: none; letter-spacing: 0; margin-bottom: 0.5rem; }
+.cx-head-rate {
+  margin: 0.1rem 0;
+  font-family: "IBM Plex Sans Condensed", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 2rem;
+  line-height: 1.05;
+}
+
+.cx-itin { list-style: none; margin: 0 0 0.4rem; padding: 0; }
+.cx-leg {
+  display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem;
+  padding: 0.35rem 0; border-bottom: 1px dotted var(--rule, #d9d4cb);
+}
+.cx-leg-date { font-size: 0.8rem; color: var(--muted, #6a6257); }
+
+.cx-risk {
+  padding: 0.8rem 1rem; margin: 1rem 0;
+  border: 1px solid var(--rule, #d9d4cb); background: #fdf6ef;
+}
+
+.cx-conn { margin: 1.2rem 0; }
+.cx-conn .stops td[data-aspect="good"] { color: #2f6f4f; font-weight: 600; }
+.cx-conn .stops td[data-aspect="bad"] { color: #9c3a2e; font-weight: 600; }
+.cx-conn .stops td[data-aspect="unknown"] { color: #6a6257; }
+.cx-conn .stops tr.reason td {
+  font-size: 0.82rem; color: var(--muted, #6a6257);
+  padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule, #d9d4cb);
+}
+
+.cx-journeys { margin: 1.4rem 0; }
+.cx-journeys .card[data-aspect="good"] { border-left: 3px solid #2f6f4f; }
+.cx-journeys .card[data-aspect="bad"] { border-left: 3px solid #9c3a2e; }
+.cx-journeys .card[data-aspect="unknown"] { border-left: 3px solid #8a8276; }
+
+/* Folded into the page's one narrow breakpoint rather than adding a second.
+   A5 asserts there is exactly one, in rem, and that no three-digit pixel
+   width appears anywhere -- a second breakpoint written in pixels reads as a
+   fixed element width to that check (this comment was itself caught by it
+   once, which is the project's own lesson about assertions a comment can
+   fail) and, worse, gives the page two different ideas of "narrow". */
+@media (max-width: 30rem) {
+  .leg-row { gap: 0.45rem; }
+  .leg-row .field { flex: 1 1 45%; }
+  .cx-head-rate { font-size: 1.6rem; }
+  .cx-leg { flex-direction: column; gap: 0.1rem; }
+  /* Five columns of timestamps do not fit a narrow screen, and the one that
+     fell off the right-hand edge was OUTCOME -- the column the whole table
+     exists to show. Tighter first, so the content still fits without
+     scrolling; the scroller below is the safety net, not the plan. */
+  .cx-conn .stops { font-size: 0.78rem; }
+  .cx-conn .stops th,
+  .cx-conn .stops td { padding-left: 0.2rem; padding-right: 0.2rem; }
+}
+
+/* Whatever the width, the table scrolls rather than clipping a column. */
+.cx-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cx-scroll .stops { min-width: 19rem; }

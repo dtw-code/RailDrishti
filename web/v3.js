@@ -67,6 +67,70 @@
     return base(apiBase) + "/stations?" + p.toString();
   }
 
+  function legsUrl(apiBase, from, to, date) {
+    return base(apiBase) + "/legs"
+      + "?from=" + encodeURIComponent(code(from, "from"))
+      + "&to=" + encodeURIComponent(code(to, "to"))
+      + "&date=" + encodeURIComponent(String(date || ""));
+  }
+
+  /* Feature 6. `legs` is [{from, to, train}]; `buffers` is one number per
+   * interchange, so legs.length - 1 of them. Every component is encoded, which
+   * is the A5 rule applied to a repeated parameter rather than to a timestamp:
+   * the station and train codes are alphanumeric, but encoding them here means
+   * a malformed entry is rejected by the API with a message naming the leg
+   * instead of silently changing the query's shape.
+   */
+  function feasibilityUrl(apiBase, date, legs, buffers, journeys) {
+    if (!legs || legs.length < 2) {
+      throw new Error("a connecting journey needs at least two legs");
+    }
+    if (legs.length > 4) {
+      throw new Error("a connecting journey has at most four legs");
+    }
+    if (!buffers || buffers.length !== legs.length - 1) {
+      throw new Error("one transfer buffer is needed for each interchange");
+    }
+    var q = ["date=" + encodeURIComponent(String(date || ""))];
+    legs.forEach(function (leg, i) {
+      var spec = code(leg.from, "leg " + (i + 1) + " from") + "-"
+               + code(leg.to, "leg " + (i + 1) + " to") + "-"
+               + code(leg.train, "leg " + (i + 1) + " train");
+      q.push("leg=" + encodeURIComponent(spec));
+    });
+    buffers.forEach(function (b) {
+      q.push("buffer=" + encodeURIComponent(String(parseInt(b, 10) || 0)));
+    });
+    if (journeys) q.push("journeys=" + encodeURIComponent(String(journeys)));
+    return base(apiBase) + "/feasibility?" + q.join("&");
+  }
+
+  /* The transfer time the API measured, printed as it sent it. A negative
+   * value is not a short transfer: the connecting train had already gone, and
+   * saying "-185 min" to a traveller is arithmetic nobody can act on.
+   */
+  function transferText(minutes) {
+    if (minutes === null || minutes === undefined) return "not measurable";
+    if (minutes < 0) return "already gone (" + Math.abs(minutes) + " min before)";
+    return minutes + " min";
+  }
+
+  /* The journey outcome, in words. A three-way distinction, never two: "did
+   * not complete" and "cannot be reconstructed" are different answers.
+   */
+  function outcomeText(outcome) {
+    if (outcome === "all_connections_made") return "all transfers made";
+    if (outcome === "connection_missed") return "a transfer was missed";
+    if (outcome === "incomplete_record") return "record incomplete";
+    return String(outcome || "");
+  }
+
+  function outcomeAspect(outcome) {
+    if (outcome === "all_connections_made") return "good";
+    if (outcome === "connection_missed") return "bad";
+    return "unknown";
+  }
+
   function coverageUrl(apiBase) {
     return base(apiBase) + "/coverage";
   }
@@ -196,6 +260,11 @@
     performanceUrl: performanceUrl,
     forecastUrl: forecastUrl,
     stationsUrl: stationsUrl,
+    legsUrl: legsUrl,
+    feasibilityUrl: feasibilityUrl,
+    transferText: transferText,
+    outcomeText: outcomeText,
+    outcomeAspect: outcomeAspect,
     coverageUrl: coverageUrl,
     delayText: delayText,
     recoveredText: recoveredText,

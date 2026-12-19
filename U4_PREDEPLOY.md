@@ -4,13 +4,31 @@
 Every figure below comes from a read-only call made today, or from a local
 measurement, and each says which.
 
+> **Amended 19 December 2026.** Checkpoint **U5** — multi-train journey
+> feasibility, `UPGRADE.md` §14–§15 — is **green** (57 checks, full regression
+> suite green, no AWS resource touched). It adds two routes, `/feasibility` and
+> `/legs`, so this deployment now declares **7 API Gateway routes, not 5**.
+>
+> That route count is the only figure in this report that changes. API Gateway
+> routes are non-billable to create, so the deployment cost stays **$0.00**;
+> no new resource type appears; no new artefact needs uploading, because U5
+> introduced none; and every other figure below — credits, budgets, IAM, the
+> OIDC role, the cleanup procedure — is unaffected. U5's measured warm times
+> (0.87 s for two legs, 1.52 s for four) are inside the function's 15 s
+> timeout, so **the timeout question of `UPGRADE.md` §8 still resolves to "no
+> change"** — subject to §8's cold-container re-measurement, which now covers
+> seven routes.
+>
+> **Nothing in AWS has been created or modified, and nothing will be until you
+> approve this amended report.**
+
 ---
 
 ## 0. What you are approving, in one page
 
 | | |
 | --- | --- |
-| **New AWS resources** | 1 OIDC identity provider, 1 IAM role, 1 IAM policy, 5 API Gateway routes |
+| **New AWS resources** | 1 OIDC identity provider, 1 IAM role, 1 IAM policy, **7** API Gateway routes (5 from U3, 2 from U5) |
 | **Modified AWS resources** | Lambda code + reserved concurrency, Amplify frontend deployment |
 | **Unchanged** | the bucket's config, DynamoDB, budgets, the Lambda execution role, both prediction engines |
 | **Deployment cost** | **$0.00** — every resource is non-billable to create |
@@ -22,8 +40,8 @@ measurement, and each says which.
 in full below:
 
 1. **The HTTP API declares its routes explicitly** — it is not a proxy. The
-   five new routes are invisible until five API Gateway routes exist. I had
-   assumed a `$default`; it is not there.
+   new routes are invisible until an API Gateway route exists for each one
+   (seven, after U5). I had assumed a `$default`; it is not there.
 2. **A warm Lambda container would never see a refresh.** `ensure_local()`
    downloads only files that are *missing* from `/tmp`, so a container warm
    since yesterday serves yesterday's artefacts indefinitely. Your requirement
@@ -291,7 +309,7 @@ before artefacts takes the API down until the artefacts land.
 | 4 | **Upload the new artefact set to `dist/`** (incl. the rebuilt `timetable.parquet`) | deploy role | ~$0.0002 | restore from `previous/` |
 | 5 | Deploy the Lambda code (v3 routes + §4 changes) | deploy role | no | re-upload previous zip |
 | 6 | **Set reserved concurrency on the Lambda** | deploy role | no | remove the reservation |
-| 7 | Create the five API Gateway routes | deploy role | no | delete the routes |
+| 7 | Create the seven API Gateway routes | deploy role | no | delete the routes |
 | 8 | Deploy the frontend (2 new files) | deploy role | no | redeploy previous bundle |
 | 9 | Run the first refresh by `workflow_dispatch`, dry run first | GitHub | no | — |
 | 10 | Enable the schedule | GitHub | no | disable the workflow |
@@ -307,17 +325,19 @@ the whole account's concurrency. I propose **reserved concurrency = 5**: it
 caps this function's blast radius and still exceeds the API Gateway throttle
 (5 rate / 5 burst), so it cannot itself become the bottleneck.
 
-### 5.1 The five routes to create
+### 5.1 The seven routes to create
 
-| route key | feature |
-| --- | --- |
-| `GET /recommend` | recent-performance recommendations |
-| `GET /trains/{train_number}/performance` | the retrospective report |
-| `GET /forecast` | route forecast at expected passage times |
-| `GET /stations` | nationwide station search |
-| `GET /coverage` | stated limits |
+| route key | feature | from |
+| --- | --- | --- |
+| `GET /recommend` | recent-performance recommendations | U3 |
+| `GET /trains/{train_number}/performance` | the retrospective report | U3 |
+| `GET /forecast` | route forecast at expected passage times | U3 |
+| `GET /stations` | nationwide station search | U3 |
+| `GET /coverage` | stated limits | U3 |
+| `GET /feasibility` | connecting-journey feasibility | **U5** |
+| `GET /legs` | candidate trains for one leg | **U5** |
 
-All five target the existing `AWS_PROXY` integration (15,000 ms, payload 2.0).
+All seven target the existing `AWS_PROXY` integration (15,000 ms, payload 2.0).
 No new integration, no new stage, no change to CORS — which lives on the API
 (`AllowOrigins`: the Amplify origin plus two localhost ports), not in the
 application. That last point matters: the Lambda's own
@@ -435,8 +455,8 @@ Your list, each with the method I will use. Nothing here is assumed.
 | **Prediction parity** | the same `/search` query local and deployed, compared field by field; v2 numbers must match the local run exactly, and the 34 corrected rows must match U2b's recorded table |
 | **Warm pickup of a refresh** | publish a new artefact set, then poll the *same warm container* (identified by its log stream) until `data_version` changes, with **no deployment** in between |
 | **Cache correctness** | assert a cache key contains the new `data_version` after a refresh, and that the pre-refresh key is not reused |
-| **All five routes end to end** | through the API Gateway URL, not the test client |
-| **Frontend end to end** | the deployed Amplify URL in a browser: both new views, the progression chart, a thin-record train, and a forecast |
+| **All seven routes end to end** | through the API Gateway URL, not the test client |
+| **Frontend end to end** | the deployed Amplify URL in a browser: all three new views, the progression chart, a thin-record train, a forecast, and one connecting journey with a missed transfer in its record |
 | **Artefact-before-code ordering** | verified by doing it in that order and checking `/health` between steps |
 
 The local baselines these will be compared against: true cold start **1.52 s**

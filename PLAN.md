@@ -1015,6 +1015,13 @@ Each phase ends at a checkpoint with a pass test. **Do not start a phase before
 the previous checkpoint is green.** Phases T1 and T2 replace the model work in
 §7's C5–C8, which the validation above retired.
 
+> **The nationwide upgrade (U1–U5) lives in `UPGRADE.md`, not here.** T1–T5 and
+> A1–A5 below are closed and describe the corridor product. `UPGRADE.md` §6
+> carries the upgrade phases, §9–§12 their results, §13 the refresh decision,
+> §14 the multi-train journey feasibility feature added 19 Dec 2026, and
+> `U4_PREDEPLOY.md` the deployment awaiting approval. Both prediction engines
+> are frozen at T2.4 and nothing in U1–U5 touches them.
+
 ### Phase T1 — Tier 1 empirical advance engine
 
 | | |

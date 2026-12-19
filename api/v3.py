@@ -26,7 +26,8 @@ from typing import Any
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 
-from gatetime import config, perf, recent, reliability, routewx, stations
+from gatetime import (config, connect, perf, recent, reliability, routewx,
+                      schedule, stations)
 from gatetime import warnings as W
 from gatetime import wxgrid
 
@@ -227,6 +228,169 @@ def forecast(
               "note": (f"a {grid.deg}° cell is about "
                        f"{int(grid.deg * 111)} km across, so a reading is the "
                        f"cell's weather and not the platform's")},
+    )
+
+
+# --------------------------------------------------------------------------
+# /legs -- candidate trains for one leg of a connecting journey
+# --------------------------------------------------------------------------
+
+@router.get("/legs")
+def legs(origin: str = Query(..., alias="from"),
+         dest: str = Query(..., alias="to"),
+         journey_date: str = Query(..., alias="date")) -> dict:
+    """Trains that have actually run this leg recently, so a leg builder can
+    offer them.
+
+    `recent.pair_timetable` + `schedule.rebase_frame` and nothing else: no
+    scoring, no recommendation, no probability. It answers "which trains run
+    this leg", which `/recommend` already answers as a side effect of scoring
+    them — this route is that lookup without the cost of the scoring.
+    """
+    o = _station(origin, "from")
+    d = _station(dest, "to")
+    if o == d:
+        raise HTTPException(422, "from and to are the same station")
+    jd = _date(journey_date, "date")
+
+    st = state()
+    pair = recent.load_for_pair(o, d)
+    table = recent.pair_timetable(pair, o, d)
+    out = []
+    if len(table):
+        placed = schedule.rebase_frame(table, jd)
+        runs = recent.eligible_trains(pair, o, d)
+        completed = (runs[runs["status"].astype(str)
+                          == recent.STATUS_COMPLETED]
+                     .groupby("train_number").size().to_dict())
+        for row in placed.itertuples():
+            out.append({
+                "train_number": str(row.train_number),
+                "train_name": (None if pd.isna(row.train_name)
+                               else str(row.train_name)),
+                "category": (None if pd.isna(row.category)
+                             else str(row.category)),
+                "sched_departure": (None if pd.isna(row.sched_departure)
+                                    else pd.Timestamp(row.sched_departure).isoformat()),
+                "sched_arrival": (None if pd.isna(row.sched_arrival)
+                                  else pd.Timestamp(row.sched_arrival).isoformat()),
+                "duration_min": (
+                    None if pd.isna(row.sched_departure) or pd.isna(row.sched_arrival)
+                    else round((pd.Timestamp(row.sched_arrival)
+                                - pd.Timestamp(row.sched_departure))
+                               .total_seconds() / 60, 1)),
+                "completed_runs_in_window": int(
+                    completed.get(row.train_number, 0)),
+                "anchor_note": row.rebase_note,
+            })
+        out.sort(key=lambda t: t["sched_departure"] or t["sched_arrival"] or "")
+
+    return _envelope(
+        **{"from": o, "from_name": st["stations"].name(o),
+           "to": d, "to_name": st["stations"].name(d),
+           "journey_date": str(jd), "trains": out, "trains_found": len(out)},
+        basis_note=(
+            "these are trains whose runs in the index window actually called "
+            "at both stations in this order, which is a stronger claim than a "
+            "timetable lookup. A service that did not run inside the window "
+            "will not appear."),
+    )
+
+
+# --------------------------------------------------------------------------
+# /feasibility -- feature 6, connecting journeys
+# --------------------------------------------------------------------------
+
+@router.get("/feasibility")
+def feasibility(
+    journey_date: str = Query(..., alias="date"),
+    leg: list[str] = Query(..., alias="leg"),
+    buffer_min: list[int] = Query(..., alias="buffer"),
+    journeys: int = Query(connect.JOURNEYS_DEFAULT, ge=1,
+                          le=connect.JOURNEYS_MAX),
+) -> dict:
+    """Whether a 2-4 leg connecting journey would have held together.
+
+    `leg` is repeated, `FROM-TO-TRAIN`; `buffer` is repeated, one per
+    interchange (or one for all of them). Only the FIRST leg takes a date —
+    every later leg's date is derived from the itinerary's own scheduled
+    connections, because independent per-leg dates let a traveller describe a
+    journey that cannot exist.
+    """
+    jd = _date(journey_date, "date")
+    parsed = []
+    for i, spec in enumerate(leg, start=1):
+        parts = [p for p in str(spec).strip().upper().split("-") if p]
+        if len(parts) != 3:
+            raise HTTPException(
+                422, f"leg {i}: {spec!r} is not FROM-TO-TRAIN, for example "
+                     f"LKO-CNB-12419")
+        frm, to, train = parts
+        if not train.isalnum() or len(train) > 8:
+            raise HTTPException(422, f"leg {i}: {train!r} is not a train number")
+        parsed.append({"from": _station(frm, f"leg {i} from"),
+                       "to": _station(to, f"leg {i} to"),
+                       "train_number": train})
+
+    try:
+        validated = connect.validate_legs(parsed)
+        buffers = connect.validate_buffers(buffer_min, len(validated))
+    except connect.ItineraryError as e:
+        raise HTTPException(422, str(e)) from None
+
+    st = state()
+    codes = [validated[0]["from"]] + [leg_["to"] for leg_ in validated]
+    # One read per collection file with BOTH predicates pushed down, rather
+    # than one pair load per leg. Measured at U5.11.
+    stops = recent.load_for_trains_at(
+        [leg_["train_number"] for leg_ in validated], codes)
+
+    try:
+        out = connect.feasibility(stops, validated, jd, buffers,
+                                  n=journeys, master=st["stations"])
+    except connect.ItineraryError as e:
+        raise HTTPException(422, str(e)) from None
+
+    # Weather along the WHOLE journey, per leg, as context. Attached here and
+    # not inside the engine, so that no number in `out` can have seen it --
+    # CLAUDE.md's rule, and asserted at this boundary in U5.6.
+    wx_legs = []
+    for leg_row in out["itinerary"]["legs"]:
+        # The train's WHOLE route, not just the itinerary's own stations. The
+        # frame above is narrowed to the interchange codes, which is right for
+        # the connection arithmetic and wrong for "adverse weather along the
+        # entire journey": a 27-stop leg would otherwise be checked at two
+        # points. One narrow per-train read per leg, measured at U5.11.
+        mine = recent.load_for_train(leg_row["train_number"])
+        entry = {"seq": leg_row["seq"], "train_number": leg_row["train_number"],
+                 "from": leg_row["from"], "to": leg_row["to"],
+                 "warnings": [], "stops_with_forecast": 0, "stops_total": 0}
+        if not mine.empty and leg_row["leg_date"]:
+            newest = max(mine["start_date"])
+            seq = mine[mine["start_date"] == newest].sort_values("seq")
+            fc = routewx.route_forecast(
+                seq, pd.Timestamp(leg_row["leg_date"]).date(),
+                master=st["stations"], grid=st["grid"])
+            entry["warnings"] = fc["warnings"]
+            entry["stops_with_forecast"] = fc["stops_with_forecast"]
+            entry["stops_total"] = fc["stops_total"]
+            entry["leg_date"] = leg_row["leg_date"]
+        else:
+            entry["note"] = ("this leg's route is not in the index window, so "
+                             "no forecast is matched to it")
+        wx_legs.append(entry)
+
+    return _envelope(
+        **out,
+        weather={
+            "legs": wx_legs,
+            "warning_count": sum(len(l["warnings"]) for l in wx_legs),
+            "effect_note": (
+                "Adverse weather along the journey is shown as context for "
+                "every leg. No connection outcome, transfer minute or "
+                "feasibility count in this response is derived from it, and "
+                "none of it is evidence that weather caused a delay."),
+        },
     )
 
 

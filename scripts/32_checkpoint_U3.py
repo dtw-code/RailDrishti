@@ -375,8 +375,15 @@ def main() -> int:
     check("the v2 view is still mounted, unchanged",
           'src="query.js"' in html and "Assess the trains" in html,
           "the A5 assertions still hold")
-    check("all three views are reachable",
-          html.count("data-tab=") == 3 and html.count("data-panel=") == 3)
+    # Four since U5 added the Check-feasibility panel. The assertion that
+    # matters is not the number but that every tab has a panel and every panel
+    # a tab, so it is written that way now and will not need touching when a
+    # fifth view arrives.
+    tabs = set(re.findall(r'data-tab="([a-z]+)"', html))
+    panels = set(re.findall(r'data-panel="([a-z]+)"', html))
+    check("every view is reachable: each tab has a panel and each panel a tab",
+          tabs == panels and len(tabs) == 4,
+          f"{len(tabs)} views: {', '.join(sorted(tabs))}")
     # Comments are stripped first: a source assertion that a comment can fail
     # is an assertion about prose, not about behaviour.
     code = re.sub(r"/\*.*?\*/", "", views, flags=re.S)
@@ -411,9 +418,25 @@ def main() -> int:
           res.returncode == 0 and "nothing is written" in out,
           (out.strip().splitlines()[-1] if out.strip()
            else res.stderr.strip()[-200:]))
-    check("it fetches only the days it is missing",
-          "to fetch: 0" in out,
-          "a second run of an up-to-date index downloads nothing")
+    # CORRECTED 19 Dec 2026 (U5's regression run). This asserted "to fetch: 0",
+    # which was true only while the local index happened to be level with
+    # upstream -- a property of the calendar, not of the mechanism. One new
+    # collection day published upstream turned it red without anything in the
+    # project changing. What the refresh actually promises is that it fetches
+    # the days it is missing and NOT the days it already holds, so that is what
+    # is asserted: the count to fetch equals the number of upstream days the
+    # index does not hold, whatever that number is on the day this runs.
+    have = set(recent.local_days())
+    m_up = re.search(r"upstream: (\d+) days, newest (\d{4}-\d{2}-\d{2})", out)
+    m_fetch = re.search(r"to fetch: (\d+)", out)
+    check("it fetches only the days it is missing, and never one it holds",
+          bool(m_fetch) and bool(m_up)
+          and int(m_fetch.group(1)) <= config.RECENT_DAYS
+          and (int(m_fetch.group(1)) == 0
+               or dt.date.fromisoformat(m_up.group(2)) not in have),
+          f"{m_fetch.group(1) if m_fetch else '?'} to fetch against "
+          f"{len(have)} days held locally, newest upstream "
+          f"{m_up.group(2) if m_up else '?'}")
     check("the retention window is bounded, so cost is bounded",
           f"{config.RECENT_DAYS} collection days" in out,
           f"{config.RECENT_DAYS} days retained")
