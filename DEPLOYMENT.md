@@ -283,9 +283,56 @@ the free tier.
 | `dist/timetable.parquet` → U2b rebuild with `sched_departure` | re-upload the previous object |
 | `data/weather_grid.parquet` → fresh Open-Meteo pull | re-upload the previous object, then republish the manifest |
 
-## 10. Not done
+## 10. The frontend
 
-The **frontend** (Amplify `gatetime-web` / `d2vbo4qpzl7vgt`) has not been
-deployed against the upgraded API. The API is complete and verified; the web
-app still points at the previous surface and does not use the four new views
-or the feasibility route.
+Deployed to Amplify `gatetime-web` / `d2vbo4qpzl7vgt`, job **2**, manual
+deploy, DEPLOY and VERIFY both SUCCEED in 13 s.
+
+**https://main.d2vbo4qpzl7vgt.amplifyapp.com**
+
+What was live before was the A5-era single-view app: no tabs, and `v3.js` and
+`views.js` returning 404. All seven files now serve at byte sizes matching the
+local build, the four tabs render, and the five scripts load.
+
+| file | bytes |
+| --- | --- |
+| `index.html` | 7 301 |
+| `styles.css` | 17 310 |
+| `app.js` | 8 560 |
+| `query.js` | 3 591 |
+| `config.js` | 1 041 |
+| `v3.js` | 11 158 |
+| `views.js` | 31 831 |
+
+Verified in a browser against the live API, from the deployed origin:
+
+- the header reads **9,923 stations searchable · recent index 10 days to
+  2026-12-18**, so `/coverage` answers from the Amplify origin;
+- **Check feasibility** returned **5 of 5** journeys reconstructed end to end
+  in 2.4 s, with the per-journey table, the riskiest connection (CNB, shortest
+  observed 138 min against a 120 min buffer) and the statement that weather is
+  context only;
+- **Deadline risk** returned 12 trains ranked;
+- no console errors.
+
+All four tabs were additionally exercised against a local API before
+deployment, which is the only way to test them end to end locally: CORS allows
+exactly `https://main.d2vbo4qpzl7vgt.amplifyapp.com` and nothing else, so a
+page served from localhost is refused **by design**. `config.js` reaches a
+local API only through `?api=`, and only when the page itself is local.
+
+**No AWS configuration was changed to deploy the frontend.** The Amplify
+policy already allowed `CreateDeployment` and `StartDeployment`; CORS already
+allowed the branch origin; `amplify:UpdateApp` remains denied, the platform is
+still `WEB` with no build step, and auto-build is still off.
+
+**Teardown:** `aws amplify delete-app --app-id d2vbo4qpzl7vgt`. A deployment
+job cannot be deleted individually; redeploy to supersede it.
+
+## 11. Not done
+
+Nothing outstanding in U4. Two items remain recorded rather than resolved
+(§7.1 reserved concurrency, §7.3 the publish script's first real run), and
+`scripts/38_verify_refresh.py` has not yet been exercised from inside GitHub
+Actions, which is the watched `workflow_dispatch` run that must precede
+re-enabling the cron.
