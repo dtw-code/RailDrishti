@@ -272,9 +272,39 @@ if total > 170_000:
     note(f"the bundle is at {total * 100 // 200_000}% of the limit; the next "
          f"sizeable addition needs the limit revisited, not nudged")
 
-check("the hero is drawn as vectors, not shipped as the design's JPEG",
-      "<svg" in HTML and not re.search(r'\.(jpe?g|png|webp)"', HTML),
-      "886 KB of JPEG would be 4.4x the whole budget")
+# R1 first drew the hero as generated vectors, because the design's source
+# image is 886 KB against a 200 000-byte budget for the entire site. The
+# drawing never came close to the real thing, and the project owner asked
+# for the actual image instead. So the rule is no longer "vectors"; it is
+# that the source JPEG must not ship, and whatever does ship must be
+# re-encoded small enough that the budget is not quietly eaten by artwork.
+hero = next((f for f in APP["files"]
+             if f.endswith((".avif", ".webp", ".png", ".jpg", ".jpeg"))), None)
+
+check("the design's raw JPEG is not in the bundle",
+      not any(f.endswith((".jpg", ".jpeg")) for f in APP["files"]),
+      "886 KB would be 4.4x the whole budget")
+
+check("the hero image is re-encoded to a modern format and kept small",
+      hero is not None and hero.endswith((".avif", ".webp"))
+      and (WEB / hero).stat().st_size <= 40_000,
+      f"{hero}: {(WEB / hero).stat().st_size:,} B" if hero else "no image")
+
+check("it is declared, so the deploy cannot miss it",
+      hero in set(APP["files"]) and (WEB / hero).exists())
+
+# The image is a glowing drawing on black. Screen blending drops the black
+# into the page background and the radial mask feathers the edges -- the
+# design's own technique, and the whole reason it reads as drawn rather
+# than as a photograph sitting in a box.
+check("the hero is blended into the page, not pasted on top of it",
+      "mix-blend-screen" in HTML and "mask-image:radial-gradient" in HTML)
+
+check("it reserves its space, so the hero does not jump on load",
+      re.search(r'<img[^>]*hero-train[^>]*width="\d+"[^>]*height="\d+"', HTML)
+      is not None or re.search(
+          r'<img[^>]*width="\d+"\s+height="\d+"[^>]*hero-train', HTML) is not None,
+      "width and height are set on the img")
 
 note("rendering at 375, 768 and 1280 px, and every workflow against the live "
      "API, are checked in a browser and recorded in REDESIGN.md — a static "

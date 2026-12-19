@@ -23,7 +23,8 @@
     "query.js",
     "config.js",
     "v3.js",
-    "views.js"
+    "views.js",
+    "hero-train.avif"
   ],
   "customRules": [
     {

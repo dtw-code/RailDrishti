@@ -437,3 +437,88 @@ Backend, prediction engines, API contracts and AWS resources: **untouched**.
 - The seasonal-matching question raised on 19 Dec: `tier1.py` defaults to a
   flat 540-day window with no month filter, while `PLAN.md:41` prescribes
   seasonally matched data. Deferred by the project owner.
+
+---
+
+## 9. Colour, and the real hero — 19 Dec 2026
+
+### 9.1 The report view was monochrome, and that was a defect
+
+Reported from the running page: the train report drew everything in cyan and
+grey. The Stitch report screen does not — it paints **each chart point and its
+figure by that station's own delay**: `#34D399` at 0 and -15, `#F59E0B` at
+42/44/60, `#F87171` at 79.
+
+Two causes, both real:
+
+1. `views.js` tagged nothing with a severity. `.progress-dot` was a flat
+   `fill: #38BDF8` and the stop table's delay cells were plain `<td>`.
+2. `views.js` **does** tag some elements, via `V.outcomeAspect`, which returns
+   `good` / `bad` / `unknown` — a second aspect vocabulary that had **no
+   entry in the stylesheet at all**. Every element it marked rendered
+   uncoloured. That one predates R1.
+
+Fixed by adding `V.delayAspect(minutes)` to `v3.js` (null → unlit, ≤15 → go,
+≤75 → caution, else stop; thresholds read off the Stitch screen), tagging the
+dots, the dot labels and the arrival/departure cells with it, and declaring
+`good` / `bad` / `unknown` alongside the existing aspects.
+
+The colour comes from the same `[data-aspect]` custom properties the result
+cards use, so a verdict and a station delay can never disagree about what
+amber means. **`delayAspect` classifies a number that already arrived; it
+produces none.** Nothing downstream reads its result as a quantity — it
+selects a CSS custom property and nothing else.
+
+### 9.2 The generated hero is gone; the design's own image ships
+
+The vector hero went through three rounds and never reached the reference.
+The third was a credible high-speed train, but the real image is a rendered
+3D wireframe with interior structure, bogie detail and a glowing nose — not
+something a projection script reaches.
+
+The project owner asked for the actual image, blended so it reads as a vector.
+**That is the design's own technique**, found in the Stitch markup once it was
+looked at properly:
+
+```
+class="... mix-blend-screen
+       [mask-image:radial-gradient(ellipse_92%_90%_at_48%_52%,black_68%,transparent_100%)]"
+```
+
+Screen blending drops the black into the page background, so only the glowing
+lines survive; the radial mask feathers the edges. No box, no seam.
+
+Fetched with `npx @google/stitch get file images/train_wireframe_cyan.jpg`.
+886 KB of JPEG, re-encoded to **AVIF, 800 px wide, 30,440 B** — 29x smaller.
+AVIF was chosen over WebP on measurement, not preference: at this budget WebP
+could only afford 720 px, while AVIF buys 800 px for *fewer* bytes.
+
+`web/` now holds **eight** files. That needed no checkpoint edit: A5 derives
+the bundle from `aws/amplify/app.json` (`declared = set(APP["files"])`) rather
+than hard-coding seven, so declaring the image there was the whole change.
+
+`design/gen_hero_train.py` and its output stay in the repository as the record
+of the version this replaced. They are outside `web/` and ship nothing.
+
+### 9.3 The R assertion that had to change
+
+R.6 asserted "the hero is drawn as vectors, not shipped as the design's JPEG".
+That encoded a decision the owner has now reversed, so it was rewritten rather
+than deleted — the intent behind it is still worth holding:
+
+- the source JPEG must not ship;
+- whatever does ship must be AVIF or WebP and **≤ 40,000 B**, so artwork
+  cannot quietly eat the budget;
+- it must be declared in the manifest;
+- it must use the blend and the mask, or it is a photograph in a box;
+- it must carry `width`/`height`, so the hero does not jump on load.
+
+### 9.4 Where it stands
+
+```
+24_checkpoint_A5   OK: 55 checks      32_checkpoint_U3   PASSED
+34_checkpoint_U5   PASSED             39_checkpoint_R    PASSED
+```
+
+Bundle **188,266 B** of 200,000 — 11,734 to spare. No overflow at 375 px, and
+the hero decodes.

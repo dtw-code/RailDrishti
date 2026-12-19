@@ -256,9 +256,12 @@
         gap.textContent = "?";
         fig.appendChild(gap);
       } else {
+        // Colour only: the figure itself is printed unchanged beside it.
         fig.appendChild(svg("circle", { cx: p.x, cy: p.y, r: 4,
-                                        class: "progress-dot" }));
+                                        class: "progress-dot",
+                                        "data-aspect": V.delayAspect(p.minutes) }));
         var v = svg("text", { x: p.x, y: p.y - 9, class: "dot-label",
+                              "data-aspect": V.delayAspect(p.minutes),
                               "text-anchor": "middle" });
         v.textContent = Math.round(p.minutes);
         fig.appendChild(v);
@@ -319,8 +322,12 @@
       tr.appendChild(el("td", null, String(s.seq)));
       tr.appendChild(el("td", null,
         s.station_code + (s.station_name ? " · " + s.station_name : "")));
-      tr.appendChild(el("td", null, V.delayText(s.arrival_delay_min)));
-      tr.appendChild(el("td", null, V.delayText(s.departure_delay_min)));
+      var arr = el("td", null, V.delayText(s.arrival_delay_min));
+      arr.setAttribute("data-aspect", V.delayAspect(s.arrival_delay_min));
+      tr.appendChild(arr);
+      var dep = el("td", null, V.delayText(s.departure_delay_min));
+      dep.setAttribute("data-aspect", V.delayAspect(s.departure_delay_min));
+      tr.appendChild(dep);
       var ch = (j.segments || []).filter(function (g) {
         return g.to === s.station_code && g.kind === "running";
       })[0];

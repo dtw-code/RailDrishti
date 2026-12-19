@@ -125,6 +125,22 @@
     return String(outcome || "");
   }
 
+  /** The signal aspect of a delay, for colour only.
+
+     This classifies a number the API already sent; it does not produce one.
+     Nothing downstream reads the result as a quantity -- it selects a CSS
+     custom property and nothing else -- so a station's figure is never
+     altered by the colour it is drawn in.
+
+     The thresholds are read off the Stitch report screen, which paints 0 and
+     -15 green, 42/44/60 amber and 79 red. */
+  function delayAspect(minutes) {
+    if (minutes === null || minutes === undefined) return "unlit";
+    if (minutes <= 15) return "go";
+    if (minutes <= 75) return "caution";
+    return "stop";
+  }
+
   function outcomeAspect(outcome) {
     if (outcome === "all_connections_made") return "good";
     if (outcome === "connection_missed") return "bad";
@@ -265,6 +281,7 @@
     transferText: transferText,
     outcomeText: outcomeText,
     outcomeAspect: outcomeAspect,
+    delayAspect: delayAspect,
     coverageUrl: coverageUrl,
     delayText: delayText,
     recoveredText: recoveredText,
