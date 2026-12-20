@@ -143,8 +143,11 @@
       .then(function (r) {
         return r.json().then(function (body) {
           if (!r.ok) {
-            throw new Error(body && body.detail ? body.detail :
-                            "the API answered " + r.status);
+            throw new Error(body && body.detail ? body.detail
+              : (r.status >= 500
+                  ? "Something went wrong at our end. Try again in a moment."
+                  : "We could not work that one out. Check what you entered, "
+                    + "then try again."));
           }
           return body;
         });
@@ -586,8 +589,8 @@
     get(V.legsUrl(CFG.apiBase, legState[i].from, legState[i].to, date))
       .then(function (d) {
         if (!d.trains_found) {
-          hint.textContent = "no train in the index window ran "
-            + d.from + " → " + d.to + ".";
+          hint.textContent = "We have no record of a train running "
+            + d.from + " → " + d.to + " recently.";
           return;
         }
         hint.textContent = d.trains_found + " trains ran this leg: "

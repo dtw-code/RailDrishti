@@ -110,14 +110,16 @@ def _parse_dt(value: str, field: str) -> pd.Timestamp:
     if isinstance(value, str) and _looks_like_a_mangled_offset(value):
         raise HTTPException(
             422,
-            f"{field} looks like a timezone offset whose '+' was not encoded: "
-            f"{value!r}. In a query string '+' means a space, so this would "
-            f"silently become a different time. Percent-encode it as %2B, or "
-            f"send the offset as 'Z' or a negative offset.")
+            f"The {field} ({value!r}) carries a '+' that was not encoded, "
+            f"and in a web address a '+' means a space -- so this would "
+            f"quietly become a different time. Write the '+' as %2B, or end "
+            f"the time with 'Z'.")
     try:
         ts = pd.Timestamp(value)
     except (ValueError, TypeError):
-        raise HTTPException(422, f"{field} is not a valid datetime: {value!r}")
+        raise HTTPException(
+            422, f"We could not read the {field} ({value!r}). Use something "
+                 f"like 2026-12-22T08:30.")
     if ts.tzinfo is None:
         ts = ts.tz_localize(W.IST)
     return ts
@@ -127,7 +129,9 @@ def _parse_date(value: str, field: str) -> date:
     try:
         return pd.Timestamp(value).date()
     except (ValueError, TypeError):
-        raise HTTPException(422, f"{field} is not a valid date: {value!r}")
+        raise HTTPException(
+            422, f"We could not read the {field} ({value!r}). Use a date like "
+                 f"2026-12-22.")
 
 
 def _check_station(code: str, allowed: set[str], field: str) -> str:
@@ -135,8 +139,8 @@ def _check_station(code: str, allowed: set[str], field: str) -> str:
     if code not in allowed:
         raise HTTPException(
             422,
-            f"{field} must be one of {sorted(allowed)} "
-            f"(the corridor is fixed for this release); got {code!r}")
+            f"This page only covers these stations for the {field}: "
+            f"{', '.join(sorted(allowed))}. You asked for {code!r}.")
     return code
 
 
@@ -215,8 +219,8 @@ def search(
         return _envelope(1, deadline=dl.isoformat(), trains=[],
                          context={"warnings": [], "counts": {},
                                   "sources_failed": [], "generated_at": None},
-                         message=("No trains for this origin and destination "
-                                  "are present in the dataset."))
+                         message=("We have no record of a train running "
+                                  "between these two stations."))
 
     # --- frozen Tier 1 engine, called exactly as the checkpoint calls it ----
     scored = tier1.assess(st["t1"], cand, dl, last_mile_min=last_mile_min)
@@ -311,9 +315,9 @@ def reassess(
         if oat > now + pd.Timedelta(minutes=2):
             raise HTTPException(
                 422,
-                f"observed_at is in the future ({oat.isoformat()} vs "
-                f"{now.isoformat()}); an observation cannot precede its own "
-                "measurement")
+                f"The time you reported the train at is in the future "
+                f"({oat.isoformat()}, and it is now {now.isoformat()}). "
+                f"Check the clock on the device that sent it.")
         obs = tier2.Observation(observed_station.strip().upper(), oat,
                                 float(observed_delay_min),
                                 tier2.OBS_EN_ROUTE)
@@ -361,7 +365,8 @@ def replay(
                & (runs["dest_code"] == dest)]
     if sel.empty:
         raise HTTPException(
-            404, f"no corridor runs recorded for {jd} {origin}->{dest}")
+            404, f"We have no recorded arrivals from {origin} to {dest} on "
+                 f"{jd}.")
     out = []
     for r in sel.itertuples():
         d = st["t1"].get(r.train_number, r.dest_code)

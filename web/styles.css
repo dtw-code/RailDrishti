@@ -29,3 +29,15 @@
    min-width:0 because a flex item defaults to min-width:auto, which would
    hand the wrapper the same floor the table had. */
 .stops-scroll{min-width:0;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+/* Station confirmation under the from/to fields. Colour carries the
+   same meaning as the words, never instead of them. */
+#from-hint.is-found,#to-hint.is-found{color:rgb(125 211 252)}
+#from-hint.is-unknown,#to-hint.is-unknown{color:rgb(252 165 165)}
+
+/* The number fields carried the browser's own up/down stepper, which
+   reads as a picker on a form that deliberately has none. The field
+   still accepts the same values and the arrow keys still step it. */
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-outer-spin-button,
+input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}

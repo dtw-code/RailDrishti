@@ -75,10 +75,13 @@ def _station(code: str, field: str) -> str:
     """Validate against the nationwide master, not the corridor list."""
     c = str(code or "").strip().upper()
     if not c or not c.isalnum() or len(c) > 8:
-        raise HTTPException(422, f"{field}: not a station code")
+        raise HTTPException(
+            422, f"The {field} station does not look like a station code. "
+                 f"Use the short code, like HWH, or type the name.")
     if state()["stations"].name(c) is None:
         raise HTTPException(
-            404, f"{field}: station {c} is not in the station master")
+            404, f"We do not know a station with the code {c}. Check the "
+                 f"spelling, or try a nearby bigger station.")
     return c
 
 
@@ -86,7 +89,9 @@ def _date(value: str, field: str) -> dt.date:
     try:
         return pd.Timestamp(value).date()
     except Exception:                                   # noqa: BLE001
-        raise HTTPException(422, f"{field}: not a date") from None
+        raise HTTPException(
+            422, f"We could not read the {field}. Use a date like "
+                 f"2026-12-22.") from None
 
 
 def _deadline(value: str) -> pd.Timestamp:
@@ -111,9 +116,9 @@ def station_search(q: str = Query("", min_length=0, max_length=40),
         query=q, matches=hits, match_count=len(hits),
         stations_total=master.n,
         coverage_note=(
-            "Every station in the recent index can be searched and reported "
-            "on. Historical risk is only offered inside the corridor the "
-            "Tier 1 engine was validated on."),
+            "Every station we hold recent arrivals for can be searched and "
+            "reported on. The chance of missing a deadline is only offered "
+            "between stations where we have checked that it is accurate."),
         validated_origins=sorted(config.ORIGIN_STATIONS),
         validated_destinations=sorted(config.DEST_STATIONS),
     )
@@ -132,7 +137,9 @@ def train_performance(
     """This train's recent journeys, decomposed stop by stop."""
     tn = str(train_number).strip().upper()
     if not tn.isalnum() or len(tn) > 8:
-        raise HTTPException(422, "train_number: not a train number")
+        raise HTTPException(
+            422, "That does not look like a train number. Use the number "
+                 "printed on the ticket, like 12419.")
 
     st = state()
     mine = recent.load_for_train(tn)
@@ -183,10 +190,11 @@ def recommend(
             "statuses": [reliability.STATUS_COMPLETE, reliability.STATUS_PARTIAL,
                          reliability.STATUS_THIN, reliability.STATUS_NONE],
             "note": (
-                f"A train with fewer than {reliability.MIN_MET} completed "
-                f"trips in the window is listed with its own counts and "
-                f"marked not recommendable. Missing trips are never counted "
-                f"as failures and the train is never hidden."),
+                f"A train that has made fewer than "
+                f"{reliability.MIN_MET} trips we could check is still listed, "
+                f"with its own counts, but is not recommended. A trip we "
+                f"could not check is never counted against the train, and no "
+                f"train is hidden."),
         },
     )
 
@@ -203,15 +211,17 @@ def forecast(
     """Forecast along this train's route, at its expected passage times."""
     tn = str(train_number).strip().upper()
     if not tn.isalnum() or len(tn) > 8:
-        raise HTTPException(422, "train: not a train number")
+        raise HTTPException(
+            422, "That does not look like a train number. Use the number "
+                 "printed on the ticket, like 12419.")
     jd = _date(journey_date, "date")
 
     st = state()
     mine = recent.load_for_train(tn)
     if mine.empty:
         raise HTTPException(
-            404, f"train {tn} has no run in the recent index, so its route is "
-                 f"not known here")
+            404, f"We have no recent trips for train {tn}, so we do not "
+                 f"know the stations it calls at.")
     newest = max(mine["start_date"])
     seq = mine[mine["start_date"] == newest].sort_values("seq")
 
@@ -290,10 +300,10 @@ def legs(origin: str = Query(..., alias="from"),
            "to": d, "to_name": st["stations"].name(d),
            "journey_date": str(jd), "trains": out, "trains_found": len(out)},
         basis_note=(
-            "these are trains whose runs in the index window actually called "
-            "at both stations in this order, which is a stronger claim than a "
-            "timetable lookup. A service that did not run inside the window "
-            "will not appear."),
+            "these are trains that actually called at both stations, in "
+            "this order, on a day we have records for -- which is a stronger "
+            "claim than reading a timetable. A service that did not run on "
+            "any of those days will not appear."),
     )
 
 
@@ -323,11 +333,13 @@ def feasibility(
         parts = [p for p in str(spec).strip().upper().split("-") if p]
         if len(parts) != 3:
             raise HTTPException(
-                422, f"leg {i}: {spec!r} is not FROM-TO-TRAIN, for example "
-                     f"LKO-CNB-12419")
+                422, f"Each leg should read from-to-train, for example "
+                     f"LKO-CNB-12419. We could not read leg {i} ({spec!r}).")
         frm, to, train = parts
         if not train.isalnum() or len(train) > 8:
-            raise HTTPException(422, f"leg {i}: {train!r} is not a train number")
+            raise HTTPException(
+                422, f"On leg {i}, {train!r} does not look like a train "
+                     f"number.")
         parsed.append({"from": _station(frm, f"leg {i} from"),
                        "to": _station(to, f"leg {i} to"),
                        "train_number": train})
@@ -376,8 +388,8 @@ def feasibility(
             entry["stops_total"] = fc["stops_total"]
             entry["leg_date"] = leg_row["leg_date"]
         else:
-            entry["note"] = ("this leg's route is not in the index window, so "
-                             "no forecast is matched to it")
+            entry["note"] = ("we have no recent run of this leg, so there "
+                             "is no route to match the forecast to")
         wx_legs.append(entry)
 
     return _envelope(

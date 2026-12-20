@@ -35,69 +35,87 @@
   };
 
   /* ---- the station fields ---------------------------------------------
-     Once two dropdowns of the eight corridor stations; now open to all
-     9,923. /search is still fixed to the corridor by the API, which
-     answers 422 otherwise, so an off-corridor pair goes to /recommend.
-     See submit. */
+     Plain text inputs. There is no dropdown and no suggestion popup: the
+     field takes a code or a name, and the line under it says which station
+     that turned out to be. A picker was the wrong shape for 9,923 options
+     anyway -- you cannot scan a list that long, so you type, and what you
+     need back is confirmation, not choices.
 
-  function seedOptions(listId, options) {
-    var dl = document.getElementById(listId);
-    Object.keys(options).forEach(function (code) {
-      var o = document.createElement("option");
-      o.value = code;
-      o.label = options[code] + " (" + code + ")";
-      dl.appendChild(o);
-    });
-  }
+     /search is still fixed to the corridor by the API, so an off-corridor
+     pair goes to /recommend. See submit. */
 
-  seedOptions("from-options", Q.ORIGINS);
-  seedOptions("to-options", Q.DESTS);
-  document.getElementById("from").value = "HWH";
-  document.getElementById("to").value = "BBS";
+  var HINT_DEFAULT = "Type a station code or a name. "
+    + "We will confirm which station you mean.";
 
-  /* Debounced, and only once there is enough to search on. A datalist
-     rather than a custom popup, so the keyboard, the screen reader and the
-     phone keyboard behave as the platform already makes them behave. */
-  function wireStationLookup(inputId, listId, seed) {
+  // What each field resolved to, so submit sends a code even when a name
+  // was typed. Null means "not resolved yet"; the field's own text is used.
+  var resolved = { from: null, to: null };
+
+  function wireStationLookup(inputId, hintId) {
     var input = document.getElementById(inputId);
-    var list = document.getElementById(listId);
+    var hint = document.getElementById(hintId);
     var timer = null;
     var lastQuery = "";
 
-    input.addEventListener("input", function () {
-      var q = input.value.trim();
-      input.value = q.toUpperCase();
-      if (q.length < 2 || q.toUpperCase() === lastQuery) return;
-      lastQuery = q.toUpperCase();
-      window.clearTimeout(timer);
-      timer = window.setTimeout(function () {
-        fetch(V3.stationsUrl(CFG.apiBase, q, 12),
-              { headers: { accept: "application/json" } })
-          .then(function (r) { return r.ok ? r.json() : null; })
-          .then(function (d) {
-            if (!d || !d.matches) return;
-            list.textContent = "";
-            d.matches.forEach(function (m) {
-              var o = document.createElement("option");
-              o.value = m.code;
-              o.label = m.name + " (" + m.code + ")";
-              list.appendChild(o);
-            });
-          })
-          .catch(function () { /* suggestions are a convenience, not a gate */ });
-      }, 220);
-    });
+    function setHint(text, tone) {
+      hint.textContent = text;
+      hint.classList.toggle("is-unknown", tone === "unknown");
+      hint.classList.toggle("is-found", tone === "found");
+    }
 
-    // An empty field offers the corridor again.
-    input.addEventListener("focus", function () {
-      if (input.value.trim()) return;
-      list.textContent = "";
-      seedOptions(listId, seed);
+    function look() {
+      var q = input.value.trim().toUpperCase();
+      if (!q) { resolved[inputId] = null; setHint(HINT_DEFAULT); return; }
+      if (q === lastQuery) return;
+      lastQuery = q;
+      fetch(V3.stationsUrl(CFG.apiBase, q, 5),
+            { headers: { accept: "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || input.value.trim().toUpperCase() !== q) return;
+          var hits = d.matches || [];
+          if (!hits.length) {
+            resolved[inputId] = null;
+            setHint("We do not know a station called " + q
+                    + ". Check the spelling, or try a nearby bigger station.",
+                    "unknown");
+            return;
+          }
+          // An exact code match always wins over a name that merely contains
+          // the text, so typing HWH never resolves to somewhere else.
+          var exact = null;
+          hits.forEach(function (m) {
+            if (m.code.toUpperCase() === q) exact = m;
+          });
+          var pick = exact || hits[0];
+          resolved[inputId] = pick.code;
+          setHint(pick.name + " (" + pick.code + ")"
+                  + (hits.length > 1 && !exact
+                      ? " — closest match to what you typed." : ""),
+                  "found");
+        })
+        .catch(function () {
+          // Confirmation is a courtesy; losing it must not block the form.
+          resolved[inputId] = null;
+          setHint(HINT_DEFAULT);
+        });
+    }
+
+    input.addEventListener("input", function () {
+      input.value = input.value.toUpperCase();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(look, 220);
     });
+    input.addEventListener("blur", look);
+    // The fields come prefilled, so confirm those too rather than leaving
+    // the generic hint under a value the user never typed.
+    if (input.value.trim()) look();
   }
 
-  wireStationLookup("from", "from-options", Q.ORIGINS);
-  wireStationLookup("to", "to-options", Q.DESTS);
+  document.getElementById("from").value = "HWH";
+  document.getElementById("to").value = "BBS";
+  wireStationLookup("from", "from-hint");
+  wireStationLookup("to", "to-hint");
 
   var dateEl = document.getElementById("date");
   if (!dateEl.value) {
@@ -333,7 +351,7 @@
         }), { headers: { accept: "application/json" } });
       })
       .then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
+        if (!r.ok) throw new Error("We could not load the recent record.");
         return r.json();
       })
       .then(byTrainOf);
@@ -871,12 +889,30 @@
     return out;
   }
 
+  /* An ISO timestamp with microseconds and an offset is a machine's way of
+     writing a time. These say the same thing the way a person would. */
+  function niceDay(iso) {
+    var d = new Date(String(iso).slice(0, 10) + "T00:00:00");
+    return isNaN(d) ? iso : d.toLocaleDateString("en-GB",
+      { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function niceMoment(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return iso;
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+      + ", " + d.toLocaleTimeString("en-GB",
+        { hour: "2-digit", minute: "2-digit" }) + " IST";
+  }
+
   function render(data, params, offCorridor) {
     hideSkeleton();
     trainsEl.textContent = "";
     if (!data.trains || !data.trains.length) {
       results.hidden = true;
-      say(data.message || "No trains for that pair are in the dataset.", "error");
+      say(data.message
+        || "We have no record of a train running between those two stations.",
+        "error");
       return;
     }
     var scale = buildScale(data);
@@ -891,9 +927,9 @@
     results.hidden = false;
     if (shell) shell.classList.remove("is-home");
     provenance.textContent =
-      "Contract v" + data.contract_version + " · history to "
-      + data.data_version + " · assessed as of " + data.as_of
-      + (CFG.usingOverride ? " · API override: " + CFG.apiBase : "");
+      "Based on arrivals recorded up to " + niceDay(data.data_version)
+      + " · worked out " + niceMoment(data.as_of)
+      + (CFG.usingOverride ? " · reading from " + CFG.apiBase : "");
     say("");
   }
 
@@ -902,7 +938,10 @@
     if (body && Array.isArray(body.detail) && body.detail.length) {
       return body.detail.map(function (d) { return d.msg || ""; }).join("; ");
     }
-    return "The API answered " + response.status + ".";
+    return response.status >= 500
+      ? "Something went wrong at our end. Try again in a moment."
+      : "We could not work that one out. Check the stations and the date, "
+        + "then try again.";
   }
 
   form.addEventListener("submit", function (ev) {
@@ -918,8 +957,9 @@
       say("Pick a date and the time you need to be there.", "error");
       return;
     }
-    params.from = String(params.from || "").trim().toUpperCase();
-    params.to = String(params.to || "").trim().toUpperCase();
+    // A name typed into the field resolves to a code; the API takes codes.
+    params.from = resolved.from || String(params.from || "").trim().toUpperCase();
+    params.to = resolved.to || String(params.to || "").trim().toUpperCase();
     if (!params.from || !params.to) {
       say("Enter a station to leave from and one to arrive at.", "error");
       return;
@@ -975,7 +1015,9 @@
         var ok = results.filter(function (r) { return r.data; });
         if (!ok.length) {
           var first = results[0] && results[0].error;
-          throw new Error(first ? first.message : "No trains for that pair.");
+          throw new Error(first ? first.message
+            : "We have no record of a train running between those two "
+              + "stations.");
         }
         render(mergeDays(ok), params, !corridor);
       })
@@ -983,8 +1025,8 @@
         hideSkeleton();
         results.hidden = true;
         say(err.message === "Failed to fetch"
-          ? "Could not reach the API at " + CFG.apiBase
-            + ". It may be throttled; wait a moment and assess again."
+          ? "We could not reach RailDrishti just now. It may be busy — "
+            + "wait a moment and try again."
           : err.message, "error");
       })
       .then(function () { submit.disabled = false; });

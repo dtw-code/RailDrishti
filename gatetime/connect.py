@@ -248,9 +248,10 @@ def itinerary(stops: pd.DataFrame, legs: list[dict], journey_date: dt.date,
     for leg, r in zip(legs, runs):
         if r.empty:
             raise ItineraryError(
-                f"leg {leg['seq']}: no run of train {leg['train_number']} from "
-                f"{leg['from']} to {leg['to']} is in the recent index, so this "
-                f"leg cannot be checked", leg=leg["seq"])
+                f"On leg {leg['seq']}, we have no record of train "
+                f"{leg['train_number']} running from {leg['from']} to "
+                f"{leg['to']} recently, so we cannot check this leg.",
+                leg=leg["seq"])
 
     latest = [r.sort_values("start_date").iloc[-1] for r in runs]
 
@@ -673,16 +674,16 @@ def connection_stats(instances: list[dict], plan: dict,
 
 def _status_note(status: str, n: int, requested: int) -> str | None:
     if status == STATUS_NONE:
-        return ("no journey in the index window could be measured at this "
-                "interchange, so there is nothing observed to report")
+        return ("None of the recent journeys we looked at could be followed "
+                "through this change, so we have nothing to report here yet")
     if status == STATUS_THIN:
-        return (f"only {n} journey{'s' if n != 1 else ''} could be measured "
-                f"here — too few to judge a connection on, so the counts are "
-                f"shown for information only")
+        return (f"we could only follow {n} journey{'s' if n != 1 else ''} "
+                f"through this change — too few to judge it on, so the counts "
+                f"below are for information only")
     if status == STATUS_PARTIAL:
-        return (f"{n} of the {requested} journeys asked for could be measured "
-                f"here; the rest have a gap in the record, which is not a "
-                f"missed connection")
+        return (f"we could follow {n} of the {requested} journeys you asked "
+                f"about through this change; for the rest the records are "
+                f"incomplete, which is not the same as a missed connection")
     return None
 
 
@@ -733,12 +734,12 @@ def overall(instances: list[dict], requested: int, n_interchanges: int) -> dict:
 
     status = _data_status(len(complete), requested)
     rate = (f"{len(succeeded)} of {len(complete)}" if complete
-            else "no fully reconstructable journeys")
+            else "no journey we could follow the whole way")
 
     if not complete:
-        verdict = ("No journey in the index window could be reconstructed end "
-                   "to end, so this itinerary's reliability is unknown here "
-                   "rather than poor.")
+        verdict = ("We could not follow a single recent journey the whole "
+                   "way through, so how well this plan holds together is "
+                   "unknown. That is missing information, not a bad result.")
     elif len(succeeded) == len(complete):
         verdict = (f"Every one of the {len(complete)} journeys reconstructed "
                    f"would have completed all {n_interchanges} transfer"

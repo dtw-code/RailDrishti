@@ -19,7 +19,7 @@ import pandas as pd
 from fastapi.testclient import TestClient
 
 from api import engine, main
-from gatetime import context as ctxmod, tier1, tier2
+from gatetime import config, context as ctxmod, tier1, tier2
 
 DATE = "2026-12-18"
 DEADLINE = "2026-12-18T09:00:00+05:30"
@@ -74,8 +74,13 @@ def main_() -> int:
         got = client.get(url).status_code
         check(f"{label} -> {want}", got == want, f"got {got}")
     bad = client.get(f"/search?from=XXX&to=NDLS&date={DATE}&deadline={DEADLINE_Q}")
+    # The intent is that the traveller is told which stations DO work, not
+    # that the sentence is phrased any particular way. Pinning the old
+    # wording ("must be one of") would have made plain language a build
+    # failure, which is backwards.
     check("the error names the allowed values",
-          "must be one of" in bad.text, bad.json()["detail"][:80])
+          all(code in bad.text for code in sorted(config.ORIGIN_STATIONS)),
+          bad.json()["detail"][:80])
 
     # ===================================================== search shape
     print("\n" + "=" * 74)

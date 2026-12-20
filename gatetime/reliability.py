@@ -181,7 +181,7 @@ def historical_block(store, train_number: str, dest_code: str,
     if store is None:
         return {"available": False, "n_runs": 0, "p_miss": None,
                 "coverage": "no_historical_engine_loaded",
-                "note": "the validated history artefact is not loaded here"}
+                "note": "the longer history is not available here"}
     dist = store.get(train_number, dest_code)
     risk = tier1.deadline_risk(dist, slack_min)
     verdict, reason = tier1.verdict(risk["p_miss"], dist, risk["status"])
@@ -258,9 +258,12 @@ def assess(stops: pd.DataFrame, origin: str, dest: str,
             "from": origin, "to": dest, "trains": [],
             "recommendation": {"train_number": None,
                                "reason": "no direct trains found"},
-            "message": ("No train in the recent index ran from "
-                        f"{origin} to {dest}. A service that did not run "
-                        "inside the index window will not appear here."),
+            "message": (f"We have no record of a train running from {origin} "
+                        f"to {dest} on any of the last "
+                        f"{config.RECENT_DAYS} days. A service that runs only "
+                        "once or twice a week may simply not have run in that "
+                        "time. Try a nearby bigger station, or check whether "
+                        "the journey needs a change of train."),
         }
 
     latest = (runs.sort_values(["train_number", "start_date"])
@@ -332,11 +335,12 @@ def assess(stops: pd.DataFrame, origin: str, dest: str,
             # recommended": every train performed badly, or no train has
             # enough record to judge. The traveller needs to know which.
             "reason": (
-                f"No train met this deadline on at least {MIN_MET} of its "
-                f"recent completed trips, so none is recommended. "
-                + (f"{len(thin)} of {len(out)} eligible trains have fewer "
-                   f"than {MIN_MET} completed trips in the window, which is a "
-                   f"gap in the record rather than a poor result. "
+                f"No train kept this deadline on at least {MIN_MET} of the "
+                f"recent trips we could check, so we are not recommending "
+                f"one. "
+                + (f"{len(thin)} of the {len(out)} trains below have made "
+                   f"fewer than {MIN_MET} trips we could check. That is a gap "
+                   f"in what we know, not a bad result. "
                    if thin else "")
                 + "The list below is ordered by recent performance."),
             "insufficient_record": thin,

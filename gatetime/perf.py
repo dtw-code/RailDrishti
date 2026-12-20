@@ -82,7 +82,7 @@ def _weather_for(stop, coord, grid: "wxgrid.Grid | None") -> dict:
         out["weather_note"] = "no coordinate known for this station"
         return out
     if grid is None:
-        out["weather_note"] = "no weather artefact loaded"
+        out["weather_note"] = "no weather information loaded here"
         return out
 
     actual = stop.actual_arrival if pd.notna(stop.actual_arrival) else (
@@ -314,8 +314,9 @@ def reports_for_train(stops: pd.DataFrame, train_number: str,
     if mine.empty:
         return {"train_number": str(train_number), "journeys": [],
                 "found": False,
-                "message": ("no journeys for this train in the recent index; "
-                            "it may not have run, or may not be collected")}
+                "message": ("We have no recent trips for this train. It may "
+                            "not have run lately, or its arrivals may not be "
+                            "recorded.")}
     outcomes = recent.trips(mine, as_of=as_of)
     outcomes = outcomes.sort_values("start_date", ascending=False).head(days)
 
