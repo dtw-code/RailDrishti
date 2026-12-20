@@ -799,3 +799,24 @@ Measured in the browser: a fresh form reads "Minimum change time at the
 interchange, minutes" with every field blank; typing BBS moves leg 2's origin
 and the label to BBS; typing CNB moves them to CNB. The string CNB no longer
 appears anywhere in `web/`.
+
+## 16. The conditions panel goes, and the default pair is HWH → BBS
+
+"Conditions on the route" showed three messages: that RailRadar had no API
+key, that no corridor reports were available, and that fog on the
+Lucknow–Delhi corridor has historically cost about 98 minutes. The first two
+describe the system rather than the journey, all three carried the old
+project name in their source labels, and the corridor line named a corridor
+the traveller may have nothing to do with. None of it could change a
+decision, because none of it changes a number — which was the point of the
+caption above them.
+
+So the panel is gone, and the form opens on HWH → BBS.
+
+The two assertions that guarded the caption's wording guarded the right rule
+through the wrong evidence. They now check the rule itself: no warning
+reaches the results screen, and nothing in the bundle does arithmetic on one.
+The second was first written left-anchored and caught `severity - 1` while
+missing `pMiss * fogFactor`, which is the form a real adjustment would take;
+it matches either side of the operator now, and string literals are stripped
+first so the class name `warning-where` is not read as a subtraction.

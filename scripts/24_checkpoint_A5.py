@@ -235,8 +235,22 @@ section("6. honesty of the interface")
 # --------------------------------------------------------------------------
 
 prose = re.sub(r"\s+", " ", html.lower())
-check("warnings are presented as context, not as an adjustment",
-      "do not change any probability" in prose,
+# The results screen no longer displays route conditions at all, so the
+# rule -- a warning never changes a number -- is checked against the code
+# rather than against a caption that no longer exists.
+check("no warning reaches the results screen",
+      'id="conditions"' not in html and 'id="warnings"' not in html)
+# Class names like "warning-where" live in string literals, and their
+# hyphen reads as a minus. Arithmetic never sits inside a string, so the
+# literals come out before the search.
+def _unstrung(src: str) -> str:
+    return re.sub(r"'[^'\n]*'|\"[^\"\n]*\"", '""', src)
+
+_WARNY = r"\w*(?:warning|severity|fog|congestion)\w*"
+_ADJUST = r"(?:" + _WARNY + r"\s*[*+/-]\s*\w)|(?:\w\s*[*+/-]\s*" + _WARNY + r")"
+check("no warning is ever turned into a number",
+      not re.search(_ADJUST,
+                    _unstrung((WEB / "app.js").read_text("utf-8")), re.I),
       "a warning never changes a number")
 check("the verdict is presented as a frequency, not a promise",
       "not a promise" in prose)

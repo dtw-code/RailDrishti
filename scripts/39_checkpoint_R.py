@@ -160,12 +160,30 @@ section("R.4 — what the port was not allowed to drop")
 
 prose = re.sub(r"\s+", " ", HTML.lower())
 
-check("the conditions section survived the port",
-      'id="conditions"' in HTML and "conditions on the route" in prose,
-      "the Stitch results screen has no such section; it is kept deliberately")
+# The "Conditions on the route" panel was removed on 20 Dec at the owner's
+# request: its three messages named the API key, the corridor and the
+# project by its old name, and said nothing a traveller could act on. The
+# rule it was framed to satisfy -- a warning never changes a number -- now
+# holds by construction rather than by wording, so that is what is checked.
+check("the results screen shows no route conditions",
+      'id="conditions"' not in HTML
+      and 'id="warnings"' not in HTML
+      and "renderWarnings" not in JS["app.js"],
+      "removed; the rule below no longer depends on how a caption is worded")
 
-check("conditions are still framed as context, not as an adjustment",
-      "do not change any probability" in prose)
+# Class names like "warning-where" live in string literals, and their
+# hyphen reads as a minus. Arithmetic never sits inside a string, so the
+# literals come out before the search.
+def _unstrung(src: str) -> str:
+    return re.sub(r"'[^'\n]*'|\"[^\"\n]*\"", '""', src)
+
+# Either side of the operator: the realistic violation is `p * fogFactor`,
+# with the warning term on the right, which a left-anchored pattern misses.
+_WARNY = r"\w*(?:warning|severity|fog|congestion)\w*"
+_ADJUST = r"(?:" + _WARNY + r"\s*[*+/-]\s*\w)|(?:\w\s*[*+/-]\s*" + _WARNY + r")"
+check("no warning is ever turned into a number",
+      not re.search(_ADJUST, _unstrung("\n".join(JS.values())), re.I),
+      "nothing in the bundle does arithmetic on a warning")
 
 check("the verdict is still a frequency, not a promise",
       "not a promise" in prose)

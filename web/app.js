@@ -21,8 +21,6 @@
   var results = document.getElementById("results");
   var resultsHead = document.getElementById("results-head");
   var trainsEl = document.getElementById("trains");
-  var conditions = document.getElementById("conditions");
-  var warningsEl = document.getElementById("warnings");
   var provenance = document.getElementById("provenance");
   var shell = document.getElementById("shell");
 
@@ -54,8 +52,8 @@
 
   seedOptions("from-options", Q.ORIGINS);
   seedOptions("to-options", Q.DESTS);
-  document.getElementById("to").value = "NDLS";
-  document.getElementById("from").value = "LKO";
+  document.getElementById("from").value = "HWH";
+  document.getElementById("to").value = "BBS";
 
   /* Debounced, and only once there is enough to search on. A datalist
      rather than a custom popup, so the keyboard, the screen reader and the
@@ -592,33 +590,6 @@
     };
   }
 
-  function renderWarnings(ctx) {
-    warningsEl.textContent = "";
-    var list = (ctx && ctx.warnings) || [];
-    if (!list.length) {
-      conditions.hidden = true;
-      return;
-    }
-    list.forEach(function (w) {
-      var sev = w.severity || "info";
-      var li = el("li", "flex items-start gap-gutter-sm rounded-md "
-        + "bg-dark-surface-container p-gutter-md");
-      li.setAttribute("data-severity", sev);
-      li.appendChild(icon(sev === "warning" ? "warning" : "info"));
-      var body = el("div", "flex flex-col gap-0.5");
-      body.appendChild(el("p",
-        "font-body text-body-md text-dark-on-surface",
-        w.message || w.code));
-      var src = [w.source, w.location].filter(Boolean).join(", ");
-      if (src) {
-        body.appendChild(el("p",
-          "font-mono text-mono-sm text-dark-on-surface-variant", src));
-      }
-      li.appendChild(body);
-      warningsEl.appendChild(li);
-    });
-    conditions.hidden = false;
-  }
 
   /* /recommend nests the two records; /search is flat. This only moves
      fields. Nothing is recomputed, and a null stays null -- landing in the
@@ -788,7 +759,6 @@
     if (!data.trains || !data.trains.length) {
       results.hidden = true;
       say(data.message || "No trains for that pair are in the dataset.", "error");
-      renderWarnings(data.context);
       return;
     }
     var scale = buildScale(data);
@@ -802,7 +772,6 @@
       + (offCorridor ? ", best recent record first." : ", best chance first.");
     results.hidden = false;
     if (shell) shell.classList.remove("is-home");
-    renderWarnings(data.context);
     provenance.textContent =
       "Contract v" + data.contract_version + " · history to "
       + data.data_version + " · assessed as of " + data.as_of
