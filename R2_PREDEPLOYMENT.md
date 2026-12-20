@@ -219,3 +219,107 @@ Approval to run, in order:
 Expected outcome: eight files uploaded, one deployment job reporting SUCCEED,
 no resource created, no IAM change, no cost. Then the hosted site stops being
 the old four-tab page and becomes the redesign.
+
+---
+
+# R2 amended — 20 Dec 2026
+
+Supersedes the figures above, which predated seven commits. Approval to
+deploy the frontend was given by the owner on 20 Dec.
+
+## 1. Authentication
+
+`arn:aws:sts::801356803040:assumed-role/AccountFullAccessRole/...` for the
+read-only checks; the deploy itself assumes
+`arn:aws:sts::801356803040:assumed-role/GateTimeDeployRole/gatetime-a5-deploy`,
+confirmed in the dry run. No root credentials. No long-lived keys.
+
+## 2. Account and credits
+
+Account `801356803040`, Free Plan. Credits stood at **USD 159.87**, expiring
+2027-06-17, when last read on 19 Dec. No AWS API exposes the credit balance,
+so that figure cannot be re-confirmed from the CLI today — it is carried
+forward, not re-measured, and this deployment cannot move it much (see §6).
+
+## 3. Budgets
+
+| budget | limit | actual | credits counted |
+| --- | --- | --- | --- |
+| `GateTime-Gross50-ExcludingCredits` | $20.00 | $0.132 | excluded |
+| `GateTime-ZeroSpend-NetCharges` | $0.01 | $0.132 | excluded |
+
+Month-to-date unblended spend is **USD -0.0000000053**, i.e. zero to rounding.
+Both budgets now report `IncludeCredit: false`; the earlier report recorded the
+gross budget as `true`, so that duplication no longer stands. Neither budget
+prevents a charge — they alert.
+
+## 4. IAM
+
+`GateTimeDeployPolicy` governs the deploy role: every region but
+ap-southeast-2 denied, EC2/RDS/SageMaker denied, SNS SMS denied, Marketplace
+denied, `iam:CreateRole` denied. `GateTimeAmplifyHostingPolicy` allows
+`CreateDeployment` and `StartDeployment` and **denies `amplify:UpdateApp`** —
+so this deployment cannot alter the app's settings, only publish files.
+
+## 5. What R2 does
+
+One action: upload eight files to the existing Amplify app
+`d2vbo4qpzl7vgt` / `gatetime-web`, branch `main` (manual deploy, platform WEB,
+`enableBranchAutoBuild: false`). **No resource is created.** The branch was
+last deployed 2026-12-19T09:46:27Z; CORS already allows the origin, so
+`--cors-only` work is not needed.
+
+Dry run, 20 Dec:
+
+| file | bytes |
+| --- | --- |
+| index.html | 31,118 |
+| styles.css | 37,234 |
+| app.js | 40,412 |
+| query.js | 4,844 |
+| config.js | 1,041 |
+| v3.js | 12,137 |
+| views.js | 26,395 |
+| hero-train.avif | 30,440 |
+| **total** | **183,621** (16,379 under the 200,000 limit) |
+
+What ships that is not live today: the RailDrishti rename, station fields open
+to all 9,923 stations, off-corridor routing to `/recommend`, the recent record
+on the cards, plain-language copy, colour, the deadline-date model with the
+boarding day derived from `/legs`, and ordering by strength of evidence.
+
+## 6. Cost
+
+Amplify hosting: storage and transfer on ~184 KB. At Amplify's $0.023/GB
+stored and $0.15/GB served, a thousand page views is about **$0.03**.
+Expected monthly cost: **under $0.10**. The deploy itself is free.
+
+## 7. Overrun scenarios
+
+| scenario | effect | bound |
+| --- | --- | --- |
+| traffic spike | transfer cost rises linearly | 1 GB served ≈ $0.15; 10,000 views ≈ 1.8 GB |
+| a loop re-requesting the API | Lambda + gateway cost, not Amplify | gateway throttling is set; Lambda has reserved concurrency |
+| repeated redeploys | each stores a new version | versions are small; no lifecycle issue at this size |
+
+Nothing here can create a NAT gateway, an EC2 instance or an RDS instance:
+the deploy policy denies them outright.
+
+## 8. Cleanup
+
+    aws amplify delete-app --app-id d2vbo4qpzl7vgt \
+      --region ap-southeast-2 --profile gatetime
+
+Rollback without deleting: redeploy the previous commit's `web/` with
+`scripts/25_deploy_a5.py`. The prior version stays reachable in git at
+`48de309`.
+
+## 9. Not verified until live
+
+- the AVIF's `Content-Type` — `28_verify_a5.py` compares bytes, not headers;
+- real-device rendering beyond the 375 px and desktop widths checked locally.
+
+## 10. Known and NOT addressed by this deployment
+
+**The backend dataset is frozen at 2026-12-18.** Deploying the frontend does
+not change that. See the refresh plan reported alongside this deployment.
