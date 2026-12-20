@@ -308,7 +308,20 @@
       tb.appendChild(tr);
     });
     tbl.appendChild(tb);
-    sec.appendChild(tbl);
+    /* The stop table scrolls on its own rather than widening the page.
+       Its six mono columns need 342px of min-content (9 + 90 + 61 + 61 +
+       46 + 75, measured at 375px); the journey panel offers 295px once its
+       24px padding is taken off. A table-layout:auto table cannot shrink
+       below min-content, so it used to spill 48px past the panel and 8px
+       past the viewport, making the WHOLE page scroll sideways.
+
+       Containing it here is the same answer the stylesheet already gives a
+       wide mono row (.mono-row-scroll). Nothing is hidden: the columns stay
+       and the table scrolls within the panel. At any width where 342px
+       fits, overflow-x:auto shows no scrollbar and nothing changes. */
+    var scroller = el("div", "stops-scroll");
+    scroller.appendChild(tbl);
+    sec.appendChild(scroller);
 
     var worst = (j.worst && j.worst.accumulated) || [];
     if (worst.length) {
