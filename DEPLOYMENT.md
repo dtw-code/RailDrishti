@@ -12,7 +12,8 @@ resolved, each with the reason: §7.
 ## 1. What is live
 
 API `https://kh1qigfraj.execute-api.ap-southeast-2.amazonaws.com`, region
-`ap-southeast-2`, account `801356803040`.
+`ap-southeast-2`. `ACCOUNT_ID` below stands for the AWS account
+number; substitute your own when running any command from this file.
 
 **All eleven endpoints answer 200**, measured after the refresh in §5:
 
@@ -257,9 +258,9 @@ run in order.
 
 | resource | identifier | teardown |
 | --- | --- | --- |
-| GitHub OIDC provider | `arn:aws:iam::801356803040:oidc-provider/token.actions.githubusercontent.com` | `aws iam delete-open-id-connect-provider --open-id-connect-provider-arn <arn>` |
-| IAM role | `GateTimeRefreshRole` | `aws iam detach-role-policy --role-name GateTimeRefreshRole --policy-arn arn:aws:iam::801356803040:policy/GateTimeRefreshPolicy` then `aws iam delete-role --role-name GateTimeRefreshRole` |
-| IAM policy | `arn:aws:iam::801356803040:policy/GateTimeRefreshPolicy` | `aws iam delete-policy --policy-arn <arn>` |
+| GitHub OIDC provider | `arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com` | `aws iam delete-open-id-connect-provider --open-id-connect-provider-arn <arn>` |
+| IAM role | `GateTimeRefreshRole` | `aws iam detach-role-policy --role-name GateTimeRefreshRole --policy-arn arn:aws:iam::ACCOUNT_ID:policy/GateTimeRefreshPolicy` then `aws iam delete-role --role-name GateTimeRefreshRole` |
+| IAM policy | `arn:aws:iam::ACCOUNT_ID:policy/GateTimeRefreshPolicy` | `aws iam delete-policy --policy-arn <arn>` |
 | API route `GET /coverage` | `ciyfzy1` | `aws apigatewayv2 delete-route --api-id kh1qigfraj --route-id ciyfzy1` |
 | API route `GET /recommend` | `h6wy7wl` | `… --route-id h6wy7wl` |
 | API route `GET /trains/{train_number}/performance` | `kvrrrsm` | `… --route-id kvrrrsm` |
@@ -267,7 +268,7 @@ run in order.
 | API route `GET /stations` | `ahjf5cq` | `… --route-id ahjf5cq` |
 | API route `GET /feasibility` | `k3vkep8` | `… --route-id k3vkep8` |
 | API route `GET /legs` | `8fenc88` | `… --route-id 8fenc88` |
-| S3 objects | 17 artefacts + `manifest.json` | `aws s3 rm s3://gatetime-artefacts-801356803040/data/recent/ --recursive`; `aws s3 rm s3://gatetime-artefacts-801356803040/manifest.json` |
+| S3 objects | 17 artefacts + `manifest.json` | `aws s3 rm s3://gatetime-artefacts-ACCOUNT_ID/data/recent/ --recursive`; `aws s3 rm s3://gatetime-artefacts-ACCOUNT_ID/manifest.json` |
 
 No EC2, RDS, NAT Gateway, SNS SMS, subscription or Marketplace product was
 created. No new billable resource beyond the S3 objects above, which sit inside
@@ -278,7 +279,7 @@ the free tier.
 | resource | rollback |
 | --- | --- |
 | Lambda code → sha256 `UofN7D2e1t3K8O8WdiGMUuoIXr8Mg9BNla8RMn+JAOY=` | re-upload the previous zip and `aws lambda update-function-code` |
-| `GateTimeLambdaArtefactRead` resources | restore `Resource` to `["arn:aws:s3:::gatetime-artefacts-801356803040/dist/*", "arn:aws:s3:::gatetime-artefacts-801356803040/data/weather_hourly.parquet"]` |
+| `GateTimeLambdaArtefactRead` resources | restore `Resource` to `["arn:aws:s3:::gatetime-artefacts-ACCOUNT_ID/dist/*", "arn:aws:s3:::gatetime-artefacts-ACCOUNT_ID/data/weather_hourly.parquet"]` |
 | CloudWatch log retention → 7 days | `aws logs put-retention-policy --log-group-name /aws/lambda/gatetime-api --retention-in-days <n>` |
 | `dist/timetable.parquet` → U2b rebuild with `sched_departure` | re-upload the previous object |
 | `data/weather_grid.parquet` → fresh Open-Meteo pull | re-upload the previous object, then republish the manifest |

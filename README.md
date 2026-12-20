@@ -603,10 +603,10 @@ measured, what failed, and why a decision went the way it did.
 | [design/stitch/DESIGN.md](design/stitch/DESIGN.md) | The design system the frontend is built from |
 | [aws/iam/README-DRIFT.md](aws/iam/README-DRIFT.md) | Why IAM changes are derived from the live policy, never from this repo |
 
-Some working documents — the build plan, the nationwide-upgrade log and the
-operational runbooks — are kept outside this repository. Where the code cites
-one of them in a comment, the citation is a historical marker for the decision,
-not a file you will find here.
+Some working documents — the build plan, the nationwide-upgrade log, the
+pre-deployment reports and the operational runbooks — are kept outside this
+repository. Where the code cites one of them in a comment, the citation is a
+historical marker for the decision, not a file you will find here.
 
 ---
 
