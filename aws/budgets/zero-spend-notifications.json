@@ -8,7 +8,7 @@
       "NotificationState": "ALARM"
     },
     "Subscribers": [
-      { "SubscriptionType": "EMAIL", "Address": "krowintelligence@gmail.com" }
+      { "SubscriptionType": "EMAIL", "Address": "alerts@example.invalid" }
     ]
   }
 ]

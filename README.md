@@ -243,11 +243,11 @@ flowchart TB
         W["Static SPA<br/>8 files · 190 KB"]
     end
 
-    subgraph aws["AWS · ap-southeast-2 · account 801356803040"]
+    subgraph aws["AWS · ap-southeast-2"]
         AMP["<b>Amplify Hosting</b><br/>gatetime-web · platform WEB<br/>manual deploy, no build step<br/>auto-build OFF"]
         GW["<b>API Gateway HTTP API</b><br/>kh1qigfraj · $default stage<br/>throttle 5 rps / burst 5<br/>CORS allow-list, never '*'<br/>access logs OFF"]
         L["<b>Lambda</b> gatetime-api<br/>python3.12 · 1769 MB · 15 s<br/>bounded by the account<br/>ceiling of 10<br/>FastAPI + Mangum"]
-        S3["<b>S3</b> gatetime-artefacts-801356803040<br/>17 artefacts · 20.8 MB<br/>block public access ON<br/>lifecycle policy"]
+        S3["<b>S3</b> gatetime-artefacts-ACCOUNT_ID<br/>17 artefacts · 20.8 MB<br/>block public access ON<br/>lifecycle policy"]
         DDB["<b>DynamoDB</b> gatetime-cache<br/>on-demand, capped 10 R / 10 W<br/>TTL on <code>ttl</code>, epoch seconds"]
         CW["<b>CloudWatch Logs</b><br/>7-day retention"]
     end
@@ -371,7 +371,7 @@ flowchart LR
 `GateTime` everywhere it is *matched*: the `Project=GateTime` tag that IAM gates
 on, the `GateTimeDeployRole` / `GateTimeRefreshRole` /
 `GateTimeLambdaExecutionRole` family, `gatetime-api`, `gatetime-cache`,
-`gatetime-web`, `gatetime-artefacts-801356803040`, the `gatetime` CLI profile,
+`gatetime-web`, `gatetime-artefacts-ACCOUNT_ID`, the `gatetime` CLI profile,
 the `GATETIME_*` environment variables and the `gatetime/` Python package. That
 split is deliberate: `amplify:UpdateApp` and `iam:CreateRole` are both denied to
 the deploy role, so renaming the infrastructure means delete-and-recreate — a
@@ -424,29 +424,43 @@ figure the 588 MB of headroom must be judged against.
 
 All eleven routes answer 200, in 0.87–2.55 s warm.
 
-### 5.6 Cost
+### 5.6 Cost to run
 
-| | |
-| --- | --- |
-| Account plan | **FREE** (created 17 Dec 2026, so no twelve-month free tier — a credit balance instead) |
-| Month-to-date actual spend | **USD 0.111** |
-| Credits remaining | USD 159.87, expiring 17 Jun 2027 |
-| Marginal cost of the nationwide upgrade | **well under $1** |
-| Amplify deployment | **$0.00** — no build minutes, because there is no build |
+The architecture is chosen so that serving this costs cents a month at demo
+traffic, and so that no single mistake can make it cost much more.
 
-Two things this project insists on saying out loud, because getting them wrong
-is how hackathon entrants lose real money:
+| component | what drives the bill | cost profile |
+| --- | --- | --- |
+| Lambda | invocations × GB-seconds | a few cents/month at demo traffic; capped by reserved concurrency |
+| API Gateway (HTTP API) | requests | cents/month; burst and rate limits set explicitly |
+| S3 | ~21 MB stored, GETs on cold start and on version checks | fractions of a cent/month |
+| DynamoDB | on-demand, TTL on every item | effectively zero; the table never grows without bound |
+| CloudWatch Logs | ingestion × retention | bounded by 7-day retention, never "never expire" |
+| Amplify Hosting | build minutes + egress | **no build minutes at all** — the frontend is static files, deployed as-is |
+| GitHub Actions | one ~3-minute job a day | inside the free allowance |
 
-1. **A budget is not a spending cap.** AWS Budgets are monitoring and alerting.
-   One of this account's budgets is already over its limit and correctly still
-   reports HEALTHY, because it stops nothing. There is **no** deny action at
-   $1 or anywhere else — a deny there would break a working demo.
-2. **Credits are not a free tier.** They are applied to a bill *after* charges
-   are incurred, cover only credit-eligible services, and expire. A throttle
-   bounds a *rate*, not a total.
+The nationwide upgrade — from one corridor to 9,923 stations — added **well
+under a dollar** of marginal monthly cost, because it changed the size of an
+artefact rather than the shape of the architecture.
 
-Teardown is never from memory: every resource is declared in `aws/` with its
-removal step, and `aws/CLEANUP.md` / `aws/EMERGENCY.md` carry the procedures.
+**The expensive things were refused, not economised.** No NAT Gateway (~$32/mo
+on its own), no EC2, no RDS, no SMS notifications, no Marketplace products. §5.3
+lists what was declined and why.
+
+Two properties worth stating plainly, because they are widely misunderstood and
+getting them wrong is how a cloud bill runs away:
+
+1. **A budget is not a spending cap.** AWS Budgets are monitoring and alerting;
+   they stop nothing. A budget that is over its limit can still report healthy,
+   because reporting is all it does. The guardrails that actually bound cost
+   here are the reserved concurrency cap, the API Gateway throttles, the
+   DynamoDB TTL and the log retention — each of which bounds a *rate* or a
+   *size*, which is what a limit has to do to be one.
+2. **Credits are not a free tier.** Credits are applied to a bill *after*
+   charges are incurred, cover only credit-eligible services, and expire.
+
+Teardown is never from memory: every resource is declared under `aws/` together
+with the command that removes it.
 
 ---
 
@@ -471,7 +485,7 @@ api/                   the HTTP surface — same ASGI app locally and in Lambda
 
 web/                   static SPA, 8 files, 190 KB, no framework, no build
 aws/                   every resource declared as JSON, with its teardown
-  apigw/ dynamodb/ amplify/ iam/ budgets/   CLEANUP.md  EMERGENCY.md
+  apigw/ dynamodb/ amplify/ iam/ budgets/
 scripts/               checkpoints 00–39 — each runs its own assertions
 .github/workflows/     refresh.yml — the daily artefact refresh
 data/  models/  fixtures/   artefact cache (gitignored), ablation model, offline fixtures
@@ -583,15 +597,16 @@ measured, what failed, and why a decision went the way it did.
 
 | file | what it holds |
 | --- | --- |
-| [PLAN.md](PLAN.md) | The verified build plan: research findings, the fog gate, model validation, every checkpoint. **Read this first.** |
-| [UPGRADE.md](UPGRADE.md) | The nationwide upgrade U1–U6: feasibility, architecture, the artefact manifest, the refresh lifecycle |
 | [REDESIGN.md](REDESIGN.md) | The frontend redesign R1–R2 |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Post-deployment report: what is live, measured in Lambda |
-| [R2_PREDEPLOYMENT.md](R2_PREDEPLOYMENT.md) · [U4_PREDEPLOY.md](U4_PREDEPLOY.md) | Pre-deployment reports: auth, plan, credits, budgets, IAM, proposed resources, cost, overrun scenarios, cleanup |
-| [PITCH.md](PITCH.md) | The three-minute pitch, with the questions a judge will ask |
 | [CLAUDE.md](CLAUDE.md) | Binding spending, security and engineering constraints for every session |
-| [aws/CLEANUP.md](aws/CLEANUP.md) · [aws/EMERGENCY.md](aws/EMERGENCY.md) | Teardown, and what to do if something is burning money |
+| [design/stitch/DESIGN.md](design/stitch/DESIGN.md) | The design system the frontend is built from |
 | [aws/iam/README-DRIFT.md](aws/iam/README-DRIFT.md) | Why IAM changes are derived from the live policy, never from this repo |
+
+Some working documents — the build plan, the nationwide-upgrade log and the
+operational runbooks — are kept outside this repository. Where the code cites
+one of them in a comment, the citation is a historical marker for the decision,
+not a file you will find here.
 
 ---
 

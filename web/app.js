@@ -47,8 +47,14 @@
   var HINT_DEFAULT = "Type a station code or a name. "
     + "We will confirm which station you mean.";
 
-  // What each field resolved to, so submit sends a code even when a name
-  // was typed. Null means "not resolved yet"; the field's own text is used.
+  /* What each field resolved to, so submit can send a code even when a name
+     was typed -- stored WITH the text that produced it.
+
+     Storing only the code was a bug, and a nasty one: type BBHL and submit
+     inside the 220 ms debounce and the stale code from the previous value
+     was still there, so the page searched the station it used to hold while
+     the field showed the new one. A wrong answer with no sign it was wrong.
+     `forQuery` is what makes the pair checkable at submit time. */
   var resolved = { from: null, to: null };
 
   function wireStationLookup(inputId, hintId) {
@@ -88,7 +94,7 @@
             if (m.code.toUpperCase() === q) exact = m;
           });
           var pick = exact || hits[0];
-          resolved[inputId] = pick.code;
+          resolved[inputId] = { code: pick.code, forQuery: q };
           setHint(pick.name + " (" + pick.code + ")"
                   + (hits.length > 1 && !exact
                       ? " — closest match to what you typed." : ""),
@@ -933,6 +939,12 @@
     say("");
   }
 
+  function codeFor(field, typed) {
+    var text = String(typed || "").trim().toUpperCase();
+    var r = resolved[field];
+    return (r && r.forQuery === text) ? r.code : text;
+  }
+
   function explain(response, body) {
     if (body && typeof body.detail === "string") return body.detail;
     if (body && Array.isArray(body.detail) && body.detail.length) {
@@ -957,9 +969,12 @@
       say("Pick a date and the time you need to be there.", "error");
       return;
     }
-    // A name typed into the field resolves to a code; the API takes codes.
-    params.from = resolved.from || String(params.from || "").trim().toUpperCase();
-    params.to = resolved.to || String(params.to || "").trim().toUpperCase();
+    /* A name typed into the field resolves to a code; the API takes codes.
+       But only use that code if it belongs to what the field says RIGHT NOW
+       -- otherwise the typed text goes as-is and the API decides, which is
+       the honest outcome. Never search a station the user cannot see. */
+    params.from = codeFor("from", params.from);
+    params.to = codeFor("to", params.to);
     if (!params.from || !params.to) {
       say("Enter a station to leave from and one to arrive at.", "error");
       return;

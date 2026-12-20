@@ -10,7 +10,7 @@
     "Subscribers": [
       {
         "SubscriptionType": "EMAIL",
-        "Address": "krowintelligence@gmail.com"
+        "Address": "alerts@example.invalid"
       }
     ]
   },
@@ -25,7 +25,7 @@
     "Subscribers": [
       {
         "SubscriptionType": "EMAIL",
-        "Address": "krowintelligence@gmail.com"
+        "Address": "alerts@example.invalid"
       }
     ]
   },
@@ -40,7 +40,7 @@
     "Subscribers": [
       {
         "SubscriptionType": "EMAIL",
-        "Address": "krowintelligence@gmail.com"
+        "Address": "alerts@example.invalid"
       }
     ]
   },
@@ -55,7 +55,7 @@
     "Subscribers": [
       {
         "SubscriptionType": "EMAIL",
-        "Address": "krowintelligence@gmail.com"
+        "Address": "alerts@example.invalid"
       }
     ]
   },
@@ -70,7 +70,7 @@
     "Subscribers": [
       {
         "SubscriptionType": "EMAIL",
-        "Address": "krowintelligence@gmail.com"
+        "Address": "alerts@example.invalid"
       }
     ]
   },
@@ -85,7 +85,7 @@
     "Subscribers": [
       {
         "SubscriptionType": "EMAIL",
-        "Address": "krowintelligence@gmail.com"
+        "Address": "alerts@example.invalid"
       }
     ]
   },
@@ -100,7 +100,7 @@
     "Subscribers": [
       {
         "SubscriptionType": "EMAIL",
-        "Address": "krowintelligence@gmail.com"
+        "Address": "alerts@example.invalid"
       }
     ]
   }

@@ -237,8 +237,13 @@ def main() -> int:
           sent.startswith("2026-12-20T18:00:00+05:30"), sent)
     mangled = built.replace("%2B05%3A30", "+05:30")
     status, _, body = get(mangled)
+    # What matters is that it is REFUSED rather than quietly accepted as a
+    # different hour, and that the caller is told how to fix it. It used to
+    # look for the word "percent-encode"; the message now says "Write the '+'
+    # as %2B", which is the same instruction in words a traveller could act
+    # on. Matching on %2B checks the instruction, not the vocabulary.
     check("the unencoded form is refused, not silently moved",
-          status == 422 and "percent-encode" in body.lower(),
+          status == 422 and "%2b" in body.lower(),
           f"{status}: {json.loads(body)['detail'][:60]}...")
 
     # ----------------------------------------------------------------------
