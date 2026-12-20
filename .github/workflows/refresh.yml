@@ -14,19 +14,26 @@
 
 name: refresh artefacts
 
-# The schedule is DISABLED, deliberately, and stays disabled until this
-# workflow has been validated end to end in GitHub Actions itself.
+# The schedule is ENABLED as of 20 Dec 2026, and the condition under which it
+# was allowed to be enabled was met first.
 #
-# As shipped on 18 Dec this file referenced four files that did not exist
-# (scripts/34_validate_artefacts.py, scripts/35_publish_artefacts.py,
-# scripts/36_verify_refresh.py, requirements-refresh.txt) while UPGRADE.md
-# called the refresh "finished". A cron that fires a workflow nobody has ever
-# watched run is how that goes unnoticed for a month. Re-enable the three
-# commented lines below only after a successful `workflow_dispatch` run.
+# It stayed off from 18 Dec because this file had never been watched run. That
+# caution was repaid twice over. The first two dispatch runs could not assume
+# the role at all -- the repository was renamed to RailDrishti and has GitHub's
+# immutable subject claims on, so the name-pinned trust policy could not match.
+# The run after that reached the validator and was refused: on a clean runner
+# data/ is empty and nothing in a refresh rebuilds the dist/ model artefacts,
+# so the candidate set was 12 artefacts where the published set has 17.
+#
+# Both are fixed, and the mechanism is now proven end to end rather than
+# assumed: run 50641961834 fetched collection day 2026-12-19, published
+# version fdd19d56fc6a9e7f and saw the live API serve it 10 s later with no
+# deployment; run 50642475616 re-ran it and changed nothing (0 to upload, 17
+# unchanged), which is the idempotence a daily cron depends on.
 on:
-  # schedule:
-  #   # 19:30 UTC daily = 01:00 IST, thirty minutes after Hugging Face publishes.
-  #   - cron: "30 19 * * *"
+  schedule:
+    # 19:30 UTC daily = 01:00 IST, thirty minutes after Hugging Face publishes.
+    - cron: "30 19 * * *"
   workflow_dispatch:
     inputs:
       force_grid:
