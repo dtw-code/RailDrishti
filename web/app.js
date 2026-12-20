@@ -145,8 +145,12 @@
     statusEl.appendChild(box);
   }
 
-  function metric(label, value, tone, note) {
+  function metric(label, value, tone, note, aspect) {
     var cell = el("div", "flex flex-col gap-0.5");
+    // A delay reads faster as a colour than as a number: green inside the
+    // buffer, amber worth noticing, red a problem. The colour restates the
+    // figure beside it and never replaces or adjusts it.
+    if (aspect) cell.setAttribute("data-aspect", aspect);
     cell.appendChild(el("span",
       "font-label text-label-md text-dark-on-surface-variant", label));
     cell.appendChild(el("span",
@@ -244,7 +248,7 @@
   function renderRecent(slot, entry) {
     slot.textContent = "";
     if (!entry) {
-      slot.appendChild(tile("Recent arrivals", "not returned for this train"));
+      slot.appendChild(tile("Recent journeys", "none reported for this train"));
       return;
     }
     var r = entry.recent || {};
@@ -256,19 +260,18 @@
       + "gap-gutter-sm");
     head.appendChild(el("span", "font-mono text-mono-sm "
       + "text-dark-on-surface-variant uppercase",
-      "Recent " + (trips.length || r.trips_requested || 5) + " arrivals"));
+      "Last " + (trips.length || r.trips_requested || 5) + " journeys"));
     if (r.observed_success_rate) {
       head.appendChild(el("span",
         "font-mono text-mono-sm text-dark-on-surface tabular-nums",
-        r.observed_success_rate + " met this deadline"));
+        r.observed_success_rate + " arrived in time"));
     }
     box.appendChild(head);
 
     if (!trips.length) {
       box.appendChild(el("p", "font-body text-body-sm "
         + "text-dark-on-surface-variant",
-        r.data_note || r.window_note
-        || "No completed trips in the recent window."));
+        "No recent journeys on record for this train."));
     } else {
       var list = el("div", "flex flex-col gap-1 bg-dark-surface-container "
         + "rounded-md p-gutter-md");
@@ -303,8 +306,57 @@
     slot.appendChild(box);
   }
 
+  /* The API explains itself in its own vocabulary -- Tier 1, the index
+     window, the validated corridor. That is the right language for the
+     contract and the wrong language for a traveller, so the page says the
+     same thing from the same fields in words anyone can read. It changes
+     no number and no verdict: only how the absence of one is described. */
+  function plainNote(t) {
+    var rc = t.recent;
+    var known = t.p_miss !== null && t.p_miss !== undefined;
+    if (rc && !rc.trips_considered) {
+      return "No recent journeys on record for this train.";
+    }
+    if (rc && rc.recommendable === false && rc.trips_considered) {
+      var n = rc.trips_considered;
+      return "Only " + n + " recent journey" + (n === 1 ? "" : "s")
+        + " on record, so the figures below are a small sample.";
+    }
+    if (!known && !rc) {
+      return "Not enough past journeys on this route to work out a "
+        + "percentage.";
+    }
+    // Whatever is left is the engine's own plain sentence, with its one
+    // piece of jargon ("past runs at CODE") put into ordinary words.
+    return String(t.reason || "").replace(
+      /^only (\d+) past runs? at \w+$/i,
+      function (_, k) {
+        return "Only " + k + " past journey" + (k === "1" ? "" : "s")
+          + " on record for this route.";
+      });
+  }
+
+  /* No validated percentage does not mean no evidence. Where recent
+     journeys exist the badge reports them, and says how many it is going
+     on, rather than calling the train a blank. */
+  function recentBadge(rc) {
+    if (!rc || !rc.trips_considered) return null;
+    var met = rc.met_deadline || 0;
+    var n = rc.trips_considered;
+    if (rc.recommendable === false) {
+      return { text: "Based on " + n + " recent journey"
+                 + (n === 1 ? "" : "s"), aspect: "caution" };
+    }
+    return {
+      text: met + " of " + n + " arrived in time",
+      aspect: met === n ? "go" : (met === 0 ? "stop" : "caution")
+    };
+  }
+
   function renderTrain(t, scale, first, params) {
-    var aspect = Q.aspect(t.verdict);
+    var rb = (t.p_miss === null || t.p_miss === undefined)
+      ? recentBadge(t.recent) : null;
+    var aspect = rb ? rb.aspect : Q.aspect(t.verdict);
 
     var li = el("li", "");
     var card = el("article", "train-card bg-dark-surface-container-low border "
@@ -342,7 +394,7 @@
 
     head.appendChild(el("p",
       "font-body text-body-sm text-dark-on-surface-variant text-pretty",
-      (t.recent && t.recent.data_note) || t.reason || ""));
+      plainNote(t)));
 
     // The bar measures slack against the deadline, not the probability: the
     // page is not allowed to derive one, and slack is the quantity a traveller
@@ -403,21 +455,23 @@
       return v === null || v === undefined ? "—" : Math.round(v) + " min";
     };
     if (rc) {
-      figures.appendChild(metric("Recent arrivals",
-        rc.observed_success_rate || "—", "aspect-ink",
-        "met this deadline"));
       var n = rc.trips_considered || 0;
-      figures.appendChild(metric("Median delay", mins(rc.median_delay_min),
-        null, "of " + n + (n === 1 ? " recent trip" : " recent trips")));
+      figures.appendChild(metric("Arrived in time",
+        rc.observed_success_rate || "—", "aspect-ink", "recent journeys"));
+      figures.appendChild(metric("Usual delay", mins(rc.median_delay_min),
+        "aspect-ink", n === 1 ? "the one journey" : "half are worse",
+        V3.delayAspect(rc.median_delay_min)));
       figures.appendChild(metric("Worst recent", mins(rc.worst_delay_min),
-        null, "in " + (rc.window_days || 10) + " days"));
+        "aspect-ink", "last " + (rc.window_days || 10) + " days",
+        V3.delayAspect(rc.worst_delay_min)));
     } else {
       figures.appendChild(metric("On time for you", Q.onTimeText(t.p_miss),
-        "aspect-ink", t.n_runs + " recorded runs"));
-      figures.appendChild(metric("Median delay", mins(t.median_delay),
-        null, "typical run"));
+        "aspect-ink", t.n_runs + " journeys"));
+      figures.appendChild(metric("Usual delay", mins(t.median_delay),
+        "aspect-ink", "half are worse", V3.delayAspect(t.median_delay)));
       figures.appendChild(metric("Worst in ten", mins(t.range_high),
-        null, "90th percentile"));
+        "aspect-ink", "9 in 10 beat this",
+        V3.delayAspect(t.range_high)));
     }
     row.appendChild(figures);
 
@@ -428,15 +482,20 @@
     var badge = el("span", "inline-flex items-center gap-1.5 px-3 py-1 "
       + "rounded-md font-label text-label-md border "
       + "aspect-wash aspect-ink aspect-edge");
-    badge.appendChild(icon(GLYPH[aspect] || GLYPH.unlit));
-    badge.appendChild(document.createTextNode(t.verdict));
+    if (rb) {
+      badge.appendChild(icon(GLYPH[rb.aspect] || GLYPH.unlit));
+      badge.appendChild(document.createTextNode(rb.text));
+    } else {
+      badge.appendChild(icon(GLYPH[aspect] || GLYPH.unlit));
+      badge.appendChild(document.createTextNode(t.verdict));
+    }
     call.appendChild(badge);
 
     var details = el("div", "details-panel pt-gutter-md border-t "
       + "border-dark-outline-variant grid grid-cols-1 md:grid-cols-3 "
       + "gap-gutter-md");
     details.hidden = true;
-    details.appendChild(tile("Recorded runs", t.n_runs + " in the window"));
+    details.appendChild(tile("Journeys on record", String(t.n_runs)));
     details.appendChild(tile("Arrival spread",
       (t.range_low === null || t.range_low === undefined
         ? "—" : Math.round(t.range_low) + " min")
@@ -445,7 +504,7 @@
         ? "—" : Math.round(t.range_high) + " min")));
     details.appendChild(tile("Cancelled",
       t.cancel_rate === null || t.cancel_rate === undefined
-        ? "not recorded" : Q.riskText(t.cancel_rate) + " of runs"));
+        ? "not recorded" : Q.riskText(t.cancel_rate) + " of journeys"));
 
     /* Filled on first expand, from /recommend. The three tiles above are the
        long record from /search; this is the recent one, beside it. */
@@ -564,10 +623,6 @@
       deadline: data.deadline,
       context: data.context || { warnings: [] },
       message: data.message,
-      coverage_note: (data.trains || []).reduce(function (acc, t) {
-        var h = t.historical || {};
-        return acc || (h.coverage === "outside_validated_history" ? h.note : null);
-      }, null),
       trains: (data.trains || []).map(function (t) {
         var h = t.historical || {};
         var r = t.recent || {};
@@ -588,7 +643,7 @@
           verdict: h.verdict,
           // Off-corridor the API's reason IS the coverage note.
           reason: h.coverage === "outside_validated_history"
-            ? h.note : (h.reason || r.data_note),
+            ? null : (h.reason || null),
           warnings: t.warnings || [],
           is_cancelled: t.is_cancelled || false,
           // The half that IS available off-corridor. Dropping it was a bug:
@@ -616,11 +671,10 @@
       data.trains.length + " trains, " + params.from + " to " + params.to
       + " on " + params.date
       + (offCorridor
-         ? ", by scheduled arrival. No validated risk is offered for this pair."
+         ? ", by arrival time."
          : ", ranked by the chance of arriving in time for "
             + params.time + ".");
     results.hidden = false;
-    renderCoverage(offCorridor ? data.coverage_note : null);
     if (shell) shell.classList.remove("is-home");
     renderWarnings(data.context);
     provenance.textContent =
@@ -628,29 +682,6 @@
       + data.data_version + " · assessed as of " + data.as_of
       + (CFG.usingOverride ? " · API override: " + CFG.apiBase : "");
     say("");
-  }
-
-  /* Said once, above the cards, in the API's own words: why the
-     percentage is absent for this pair. */
-  function renderCoverage(note) {
-    var box = document.getElementById("coverage-notice");
-    if (!box) return;
-    box.textContent = "";
-    if (!note) { box.hidden = true; return; }
-    box.hidden = false;
-    box.setAttribute("data-aspect", "unlit");
-    var row = el("div", "flex items-start gap-gutter-sm rounded-md border "
-      + "p-gutter-md aspect-wash aspect-edge");
-    row.appendChild(icon("info"));
-    var body = el("div", "flex flex-col gap-1");
-    body.appendChild(el("p", "font-body text-body-md text-dark-on-surface",
-      "Outside the validated corridor."));
-    body.appendChild(el("p", "font-body text-body-sm "
-      + "text-dark-on-surface-variant", note
-      || "No probability is offered for this pair; the recent record is "
-         + "unaffected."));
-    row.appendChild(body);
-    box.appendChild(row);
   }
 
   function explain(response, body) {
@@ -706,10 +737,7 @@
       return;
     }
     submit.disabled = true;
-    say(corridor
-      ? "Checking recorded arrivals for " + params.date + "…"
-      : "Outside the validated corridor — checking the recent record for "
-        + params.from + " to " + params.to + "…");
+    say("Checking recorded arrivals for " + params.date + "…");
     fetch(url, { headers: { "accept": "application/json" } })
       .then(function (r) {
         return r.json().catch(function () { return null; }).then(function (b) {

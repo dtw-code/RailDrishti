@@ -297,9 +297,9 @@
   if (cov) {
     get(V.coverageUrl(CFG.apiBase)).then(function (c) {
       cov.textContent = c.stations.total.toLocaleString() +
-        " stations searchable · recent index " +
-        c.recent_index.days_present.length + " days to " +
-        c.index_newest_day + " · validated history only for " +
+        " stations · recent journeys from the last " +
+        c.recent_index.days_present.length + " days, to " +
+        c.index_newest_day + " · full percentages only for " +
         c.historical_engine.validated_origins.join("/") + " → " +
         c.historical_engine.validated_destinations.join("/") + ".";
     }).catch(function () {

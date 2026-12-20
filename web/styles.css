@@ -1591,13 +1591,6 @@ input[type="date"]::-webkit-calendar-picker-indicator,
   text-decoration-color: #38BDF8;
 }
 
-.card-actions {
-  border-top-width: 1px;
-  --tw-border-opacity: 1;
-  border-color: rgb(38 56 79 / var(--tw-border-opacity, 1));
-  padding-top: 8px;
-}
-
 .detail,
   .reason {
   text-wrap: pretty;

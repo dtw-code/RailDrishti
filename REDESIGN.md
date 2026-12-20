@@ -635,3 +635,56 @@ at R1, unreachable since `rec-form` left the page and asserted by nothing —
 were deleted instead. They are in the history if that screen returns.
 
 Bundle: 195,387 B of 200,000, 4,613 B to spare.
+
+## 12. Plain words, and colour that carries meaning
+
+Five changes asked for by the owner, all above the API line.
+
+**1. The corridor notice is gone.** `renderCoverage`, its slot and the
+`coverage_note` that fed it are deleted. The results heading off-corridor now
+ends ", by arrival time." and says nothing about validation.
+
+**2 and 3. The engine's vocabulary stays in the contract.** The API explains
+itself in its own terms — Tier 1, the index window, the validated corridor —
+which is right for the contract and wrong for a traveller. `plainNote(t)`
+now builds the same statement from the same structured fields
+(`trips_considered`, `recommendable`, `p_miss`) in ordinary words:
+
+| was | is |
+| --- | --- |
+| "outside the history the Tier 1 engine was validated on…" | *(not shown)* |
+| "only 1 completed trip … in the window — too few to recommend on" | "Only 1 recent journey on record, so the figures below are a small sample." |
+| "no completed trip … in the index window" | "No recent journeys on record for this train." |
+| "only N past runs at NDLS" | "Only N past journeys on record for this route." |
+
+It changes no number and no verdict — only how the absence of one is
+described. Scanned live across all three tabs for *tier, index window,
+validated, corridor, percentile, engine, telemetry, distribution*: zero hits.
+
+Labels followed: "CORRIDOR PUNCTUALITY TELEMETRY" → "PUNCTUALITY FROM
+RECORDED ARRIVALS"; "Recorded runs / N in the window" → "Journeys on record";
+"90th percentile" → "9 in 10 beat this"; "typical run" → "half are worse" —
+each note now says what the statistic *means*, so the word is not needed.
+
+**4. A train with recent journeys is no longer called a blank.** Where there
+is no validated percentage, `recentBadge` reports what there is instead of
+"Not enough data":
+
+| recent record | badge | colour |
+| --- | --- | --- |
+| enough trips, all met | "5 of 5 arrived in time" | green |
+| enough trips, some missed | "4 of 5 arrived in time" | amber |
+| too thin to recommend on | "Based on 1 recent journey" | amber |
+| none | *(the verdict stands)* | grey |
+
+The count is the observed one, restated — not a rate, not a verdict, and
+never combined with the historical record.
+
+**5. Colour.** The card's aspect now follows whichever record is the
+evidence, so the bar, the badge and the headline figure cannot disagree.
+`metric` takes an aspect, and delay figures are coloured by `V3.delayAspect`
+— green inside the buffer, amber worth noticing, red a problem. The colour
+restates the figure beside it and never replaces or adjusts it.
+
+Verified at 375 px and desktop, both paths, no horizontal overflow. All four
+gates pass. Bundle 196,431 B of 200,000.
