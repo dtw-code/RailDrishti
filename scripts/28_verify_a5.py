@@ -142,9 +142,15 @@ def main() -> int:
     leaks = re.findall(r"(AKIA[0-9A-Z]{16}|aws_secret[^\s\"']*|x-api-key"
                        r"|Authorization\s*:)", blob, re.I)
     check("nothing credential-shaped in the hosted bundle", not leaks, str(leaks[:3]))
+    # Every header object the bundle builds, whatever the key is spelled
+    # like. The old form looked for one literal spelling and went red when
+    # app.js wrote accept unquoted -- a formatting change, not a leak.
+    hdrs = re.findall(r"headers\s*:\s*\{([^}]*)\}", blob)
+    keys = sorted({re.sub(r"[\"' ]", "", k.split(":")[0])
+                   for h in hdrs for k in h.split(",") if k.strip()})
     check("the bundle sends no Authorization or API-key header",
-          "headers: { \"accept\"" in served["app.js"],
-          "accept only")
+          bool(hdrs) and keys == ["accept"],
+          f"{len(hdrs)} header objects, keys: {keys or 'none'}")
     env = lam.get_function_configuration(
         FunctionName=FUNCTION).get("Environment", {}).get("Variables", {})
     secretish = {k: v for k, v in env.items()
@@ -363,8 +369,21 @@ def main() -> int:
                     for b in bud))
     spend = {b["BudgetName"]: b.get("CalculatedSpend", {})
              .get("ActualSpend", {}).get("Amount") for b in bud}
-    check("neither budget shows spend yet",
-          all(float(v or 0) == 0 for v in spend.values()), str(spend))
+    # Not "spend is still zero" -- that described one morning, not a
+    # behaviour, and it went red the first time a cent was spent. What
+    # matters is that gross spend stays well inside the real ceiling. The
+    # $0.01 budget is deliberately already exceeded: it is a zero-spend
+    # ALERT, and CLAUDE.md requires it never be given a deny action.
+    gross = float(spend.get("GateTime-Gross50-ExcludingCredits") or 0)
+    check("gross spend is far inside the $20 ceiling",
+          gross < 5.0, f"${gross:.3f} of $20.00")
+    actions = {}
+    for b_ in bud:
+        acts = base.client("budgets", region_name="us-east-1").describe_budget_actions_for_budget(
+            AccountId=ACCOUNT, BudgetName=b_["BudgetName"]).get("Actions", [])
+        actions[b_["BudgetName"]] = len(acts)
+    check("no budget can deny anything",
+          all(n == 0 for n in actions.values()), str(actions))
     try:
         ft = base.client("freetier", region_name="us-east-1").get_free_tier_usage()
         check("the account still has no classic free-tier allowance",

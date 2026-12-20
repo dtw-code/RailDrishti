@@ -323,9 +323,16 @@
   // and train codes are typed, and validated by the API against the station
   // master rather than by a list baked in here.
   var legState = [
-    { from: "LKO", to: "CNB", train: "12419", buffer: 120 },
-    { from: "CNB", to: "NDLS", train: "12561", buffer: 60 }
+    { from: "", to: "", train: "", buffer: 120 },
+    { from: "", to: "", train: "", buffer: 60 }
   ];
+
+  // The change-time field belongs to a named interchange, so it can only name
+  // one once that station has been typed.
+  function bufferLabel(to) {
+    return to ? "Minimum change time at " + to + ", minutes"
+              : "Minimum change time at the interchange, minutes";
+  }
 
   function legField(label, value, cls, attrs) {
     var wrap = el("div", "field");
@@ -352,7 +359,8 @@
       row.appendChild(head);
 
       var from = legField("From", leg.from, "leg-from",
-        { maxlength: "8", autocapitalize: "characters", spellcheck: "false" });
+        { maxlength: "8", autocapitalize: "characters", spellcheck: "false",
+          placeholder: "e.g. HWH" });
       // An interchange is one station, so a later leg's origin IS the previous
       // leg's destination. Letting it be typed twice is how an itinerary that
       // cannot exist gets built.
@@ -363,15 +371,17 @@
       }
       row.appendChild(from);
       row.appendChild(legField("To", leg.to, "leg-to",
-        { maxlength: "8", autocapitalize: "characters", spellcheck: "false" }));
+        { maxlength: "8", autocapitalize: "characters", spellcheck: "false",
+          placeholder: "e.g. BBS" }));
       row.appendChild(legField("Train", leg.train, "leg-train",
-        { maxlength: "8", spellcheck: "false" }));
+        { maxlength: "8", spellcheck: "false",
+          placeholder: "e.g. 12419 — use \u201clist trains\u201d below" }));
 
       // The buffer belongs to the INTERCHANGE at the end of this leg, so the
       // last leg has none -- there is nothing to change onto after it.
       if (i < legState.length - 1) {
         row.appendChild(legField(
-          "Minimum change time at " + leg.to + ", minutes",
+          bufferLabel(leg.to),
           leg.buffer, "leg-buffer",
           { type: "number", min: "0", max: "1440", step: "5" }));
       }
@@ -386,6 +396,30 @@
 
       cxLegs.appendChild(row);
     });
+
+    // An interchange is one station. readLegBuilder() already joins the chain
+    // in state, but the form is not re-rendered while typing -- so without
+    // this the next leg's origin and the change-time label went on naming a
+    // station the traveller had already replaced.
+    var rows = cxLegs.querySelectorAll(".leg-row");
+    Array.prototype.forEach.call(rows, function (row, i) {
+      var toInput = row.querySelector(".leg-to");
+      if (!toInput) return;
+      var buf = row.querySelector(".leg-buffer");
+      var bufLabel = buf ? buf.parentNode.querySelector("label") : null;
+      var next = rows[i + 1];
+      toInput.addEventListener("input", function () {
+        var v = toInput.value.trim().toUpperCase();
+        if (next) {
+          var nf = next.querySelector(".leg-from");
+          if (nf) nf.value = v;
+        }
+        if (bufLabel) bufLabel.textContent = bufferLabel(v);
+        readLegBuilder();
+        describeShape();
+      });
+    });
+
     describeShape();
   }
 
@@ -406,8 +440,8 @@
   }
 
   function describeShape() {
-    var stations = [legState[0].from];
-    legState.forEach(function (l) { stations.push(l.to); });
+    var stations = [legState[0].from || "—"];
+    legState.forEach(function (l) { stations.push(l.to || "—"); });
     var n = legState.length - 1;
     cxShape.textContent = stations.join(" → ") + " — " + legState.length
       + " leg" + (legState.length === 1 ? "" : "s") + ", " + n

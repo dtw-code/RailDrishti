@@ -781,3 +781,21 @@ than subtracted. Both checkpoints assert that the page derives no
 probability, and both now strip comments before looking — a sentence
 explaining that p_miss is compared rather than subtracted contains
 "p_miss -" and failed the rule it documented.
+
+## 15. The interchange is a station you typed, not one baked in
+
+Check Feasibility opened with `LKO → CNB → NDLS` already filled in — a
+corridor example from when the app knew one corridor. Worse than untidy: the
+form showed "Minimum change time at CNB" and a read-only leg 2 origin of CNB
+even after leg 1's destination had been changed to BBS, so the screen
+described an itinerary that cannot exist.
+
+`readLegBuilder()` had always joined the chain in state. Nothing re-rendered
+while typing, so the two places that *name* the interchange kept the old
+value. A listener on each leg's destination now updates the next leg's origin
+and the change-time label as the station is typed, and the seed is empty.
+
+Measured in the browser: a fresh form reads "Minimum change time at the
+interchange, minutes" with every field blank; typing BBS moves leg 2's origin
+and the label to BBS; typing CNB moves them to CNB. The string CNB no longer
+appears anywhere in `web/`.
