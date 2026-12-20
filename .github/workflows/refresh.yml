@@ -102,6 +102,23 @@ jobs:
       - name: Refresh the local artefacts
         env:
           GATETIME_ALLOW_FETCH: "1"
+          # Let the seeding step read manifest.json and start from the set
+          # that is actually published.
+          #
+          # artefacts._s3_enabled() answers "may this process read the
+          # artefact bucket", and outside Lambda it says no unless told
+          # otherwise -- deliberately, so no checkpoint on a developer's
+          # machine ever touches AWS. A runner is neither: it has no
+          # artefacts on disk and reading the bucket is the whole point.
+          #
+          # Without this the seed fell through to ensure_local's A2-era
+          # path, which ignores the manifest and fetches only the v2 five.
+          # That was enough on 20 Dec purely because a refresh happens to
+          # rebuild everything else, and it would stop being enough the
+          # moment the published set gains an artefact the refresh does
+          # not regenerate. Read-only: publishing has its own step and its
+          # own script.
+          GATETIME_ARTEFACT_S3: "1"
         run: |
           python scripts/33_refresh_index.py \
             ${{ inputs.dry_run && '--dry-run' || '' }} \
