@@ -1,4 +1,4 @@
-"""The decisive question: can GateTime rank trains by deadline risk?
+"""The decisive question: can RailDrishti rank trains by deadline risk?
 
 Point prediction looks hopeless (MAE ~60 min). But the review argues the product
 only needs reliable RISK estimates, not accurate arrival times. That is a

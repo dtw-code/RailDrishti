@@ -12,7 +12,7 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.GateTimeV3 = factory();
+  else root.RailDrishtiV3 = factory();
 }(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 

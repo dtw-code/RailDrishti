@@ -63,7 +63,7 @@ def main(argv: list[str]) -> int:
     else:
         api = gw.create_api(
             Name=CONFIG["name"], ProtocolType="HTTP",
-            Description="GateTime API v2 — four GET routes, nothing else.",
+            Description="RailDrishti API v2 — four GET routes, nothing else.",
             CorsConfiguration=cors,
             Tags={"Project": "GateTime", "Checkpoint": "A3"})
         print(f"created api {api['ApiId']}")

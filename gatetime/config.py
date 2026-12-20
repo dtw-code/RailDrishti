@@ -1,4 +1,4 @@
-"""Corridor definition and constants for GateTime.
+"""Corridor definition and constants for RailDrishti.
 
 Demo corridor: Lucknow -> Delhi. Everything downstream reads from here, so
 widening the corridor (see checkpoint C2 in PLAN.md) means editing this file

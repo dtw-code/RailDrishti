@@ -189,7 +189,7 @@ def fog_history_warning(dist, fog_expected: bool) -> list[Warning]:
         return []
     return [Warning(
         code="fog_history", kind=HISTORICAL, severity=INFO,
-        location="Lucknow-Delhi corridor", source="GateTime historical analysis",
+        location="Lucknow-Delhi corridor", source="RailDrishti historical analysis",
         observed_at=None,
         message=("On this corridor, trains departing on nights with visibility "
                  "below 200 m have historically arrived about 98 minutes later "
@@ -215,7 +215,7 @@ def corridor_warnings(board: pd.DataFrame | None, now: pd.Timestamp,
     if board is None or len(board) == 0:
         return [Warning(
             code="corridor_unknown", kind=DATA_STATUS, severity=INFO,
-            location="route", source="GateTime",
+            location="route", source="RailDrishti",
             observed_at=now.isoformat(),
             message=("No recent corridor reports were available, so current "
                      "conditions along the route are unknown. This is not an "
@@ -226,7 +226,7 @@ def corridor_warnings(board: pd.DataFrame | None, now: pd.Timestamp,
     if len(board) < MIN_CORRIDOR_OBS:
         out.append(Warning(
             code="corridor_sparse", kind=DATA_STATUS, severity=INFO,
-            location="route", source="GateTime",
+            location="route", source="RailDrishti",
             observed_at=now.isoformat(),
             message=(f"Only {len(board)} recent corridor reports were "
                      "available, too few to judge current conditions."),

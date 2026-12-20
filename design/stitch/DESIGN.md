@@ -1,11 +1,11 @@
 ---
-name: "GateTime â€” Midnight Corridor Telemetry"
+name: "RailDrishti â€” Midnight Corridor Telemetry"
 description: "A dark-themed railway punctuality and deadline-risk design system built on deep midnight-slate gradients, crisp cyan-blue train linework, and tabular timetable typography."
 ---
 
 ## Overview
 
-GateTime is a railway deadline-risk and punctuality instrument for travelers who have somewhere to be on time. The default interface uses a **dark mode** midnight-slate atmospheric gradient (never pure `#000000`) paired with a crisp illuminated train outline on the left and a structured assessment form on the right.
+RailDrishti is a railway deadline-risk and punctuality instrument for travelers who have somewhere to be on time. The default interface uses a **dark mode** midnight-slate atmospheric gradient (never pure `#000000`) paired with a crisp illuminated train outline on the left and a structured assessment form on the right.
 
 - **Audience:** Intercity rail travelers in India with hard arrival deadlines (flights, meetings, exams, family commitments).
 - **Design Style:** Dark Telemetry & Precision Rail â€” deep midnight-slate gradient surfaces (`#0A111A` to `#122030`), crisp 1px slate hairline borders, electric sky-cyan primary actions, and monospace tabular figures for station codes, timestamps, and percentages.

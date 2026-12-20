@@ -199,7 +199,19 @@
       <section id="results" class="flex flex-col gap-gutter-lg" aria-labelledby="results-head" hidden>
         <div class="flex flex-col gap-gutter-sm pb-gutter-lg border-b border-dark-outline-variant">
           <h2 id="results-head" data-design-text-token="headline-lg" class="font-display text-headline-lg text-dark-on-surface text-balance"></h2>
+          <!-- The heading's placeholder. Two lines, deliberately shorter than
+               the two-to-four the real heading takes, so the skeleton can
+               never reserve more room than the content that replaces it. -->
+          <div id="skeleton-head" class="flex flex-col gap-gutter-sm" aria-hidden="true" hidden>
+            <div class="sk" style="height:28px;width:72%"></div>
+            <div class="sk" style="height:28px;width:46%"></div>
+          </div>
         </div>
+        <!-- Placeholder cards, built in app.js from the same wrappers as a
+             real train card so they size themselves at every width instead
+             of carrying a guessed height. Decorative: the status line above
+             is the live region that announces progress. -->
+        <ol id="skeleton" class="flex flex-col gap-gutter-md list-none" aria-hidden="true" hidden></ol>
         <ol id="trains" class="flex flex-col gap-gutter-md list-none"></ol>
       </section>
 

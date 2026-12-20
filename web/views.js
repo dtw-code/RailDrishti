@@ -8,7 +8,7 @@
 (function () {
   "use strict";
 
-  var V = window.GateTimeV3;
+  var V = window.RailDrishtiV3;
   var CFG = window.GATETIME_CONFIG;
   var SVGNS = "http://www.w3.org/2000/svg";
 

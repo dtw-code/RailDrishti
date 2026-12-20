@@ -1,4 +1,4 @@
-"""GateTime HTTP surface -- API contract v2.
+"""RailDrishti HTTP surface -- API contract v2.
 
 Local-first by design: the same ASGI app runs under `uvicorn api.main:app` and,
 via Mangum, inside Lambda behind API Gateway (checkpoints A2/A3). There is no
@@ -25,7 +25,7 @@ from gatetime import warnings as W
 from . import engine
 from . import v3
 
-app = FastAPI(title="GateTime", version=engine.CONTRACT_VERSION,
+app = FastAPI(title="RailDrishti", version=engine.CONTRACT_VERSION,
               description="Train delay risk against a personal deadline.")
 
 # A3 needs this to be set at the API, not patched into the frontend.

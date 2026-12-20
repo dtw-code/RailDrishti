@@ -145,7 +145,7 @@ def main(argv: list[str]) -> int:
             Code={"S3Bucket": BUCKET, "S3Key": ZIP_KEY},
             Architectures=["x86_64"],
             Publish=False,
-            Description="GateTime API v2 — both frozen engines, served from "
+            Description="RailDrishti API v2 — both frozen engines, served from "
                         "the compact artefacts in S3.",
             Tags=TAGS,
             # No VpcConfig. A VPC Lambda that needs the internet requires a

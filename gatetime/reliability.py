@@ -279,7 +279,7 @@ def assess(stops: pd.DataFrame, origin: str, dest: str,
             train_warnings.append({
                 "code": "schedule_anchor", "kind": "data_status",
                 "severity": "info", "location": origin,
-                "source": "GateTime recent index", "observed_at": None,
+                "source": "RailDrishti recent index", "observed_at": None,
                 "message": ("This stop records no scheduled departure, so the "
                             "timing is anchored on the arrival instead."),
                 "detail": {"anchor": anchor_note}})

@@ -11,8 +11,8 @@
 (function () {
   "use strict";
 
-  var Q = window.GateTimeQuery;
-  var V3 = window.GateTimeV3;   // /recommend lives on the v3 client
+  var Q = window.RailDrishtiQuery;
+  var V3 = window.RailDrishtiV3;   // /recommend lives on the v3 client
   var CFG = window.GATETIME_CONFIG;
 
   var form = document.getElementById("form");
@@ -139,6 +139,123 @@
     box.appendChild(icon(failed ? "error" : "sync"));
     box.appendChild(el("p", "font-body text-body-md", message));
     statusEl.appendChild(box);
+  }
+
+  /* ---- the loading state ------------------------------------------------
+
+     The status line alone left the page empty while /search was in flight --
+     one small box against the full height of the results that were coming,
+     and then the whole list arriving at once. The skeleton fills that space
+     with the shape of the answer.
+
+     Every placeholder card is built from the SAME wrappers as a real one --
+     same padding, same twelve-column grid, same gaps and breakpoints -- so
+     it sizes itself at every width instead of carrying a height somebody
+     measured once at one viewport and that drifts the moment a card gains a
+     line. The blocks inside are then deliberately set a little SHORTER than
+     the text they stand in for, so the skeleton always reserves slightly
+     less room than the content that replaces it, never more.
+
+     Decorative, and marked aria-hidden: #status is the live region that
+     actually announces progress, and a screen reader should hear the
+     sentence, not a count of grey rectangles. */
+
+  var skeletonEl = document.getElementById("skeleton");
+  var skeletonHead = document.getElementById("skeleton-head");
+
+  // How many placeholders. Four is about one screen on a laptop and more
+  // than one on a phone; a real answer is often 18 cards, and laying out 18
+  // grey ones would claim a page-and-a-half of scroll that the result may
+  // not fill.
+  var SKELETON_CARDS = 4;
+
+  function sk(width, height) {
+    var b = el("div", "sk");
+    b.style.width = width;
+    b.style.height = height + "px";
+    return b;
+  }
+
+  function skeletonCard() {
+    var li = el("li", "");
+    var card = el("article", "train-card bg-dark-surface-container-low border "
+      + "border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col "
+      + "gap-gutter-md");
+    li.appendChild(card);
+
+    var row = el("div",
+      "grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center");
+    card.appendChild(row);
+
+    // identity: the number chip, the name, both dated ends, the slack bar
+    var head = el("div", "lg:col-span-5 flex flex-col gap-gutter-xs");
+    var title = el("div", "flex flex-wrap items-center gap-gutter-sm");
+    title.appendChild(sk("3.5rem", 24));
+    title.appendChild(sk("10rem", 24));
+    head.appendChild(title);
+
+    var when = el("div", "flex flex-wrap items-center gap-gutter-sm pt-1");
+    when.appendChild(sk("6.5rem", 18));
+    when.appendChild(sk("9rem", 18));
+    head.appendChild(when);
+
+    var bar = el("div", "pt-2 flex flex-col gap-1");
+    bar.appendChild(sk("5rem", 13));
+    // The ruler's own track, empty. Its height is the card's, not a guess.
+    bar.appendChild(el("div", "w-full h-1.5 "
+      + "bg-dark-surface-container-highest rounded-full"));
+    head.appendChild(bar);
+    row.appendChild(head);
+
+    // the three figures
+    var figures = el("div", "lg:col-span-4 grid grid-cols-3 gap-gutter-md "
+      + "border-t lg:border-t-0 lg:border-l border-dark-outline-variant "
+      + "pt-gutter-md lg:pt-0 lg:pl-gutter-lg");
+    for (var i = 0; i < 3; i++) {
+      var cell = el("div", "flex flex-col gap-0.5");
+      cell.appendChild(sk("85%", 15));
+      var value = sk("60%", 28);
+      value.style.marginTop = "4px";
+      cell.appendChild(value);
+      cell.appendChild(sk("95%", 13));
+      figures.appendChild(cell);
+    }
+    row.appendChild(figures);
+
+    // the verdict badge
+    var call = el("div", "lg:col-span-3 flex items-center justify-between "
+      + "lg:justify-end gap-gutter-md border-t lg:border-t-0 "
+      + "border-dark-outline-variant pt-gutter-md lg:pt-0");
+    call.appendChild(sk("7rem", 25));
+    row.appendChild(call);
+
+    return li;
+  }
+
+  function showSkeleton() {
+    if (!skeletonEl) return;
+    skeletonEl.textContent = "";
+    for (var i = 0; i < SKELETON_CARDS; i++) {
+      skeletonEl.appendChild(skeletonCard());
+    }
+    // The previous answer goes before the new one is drawn: leaving stale
+    // cards under a loading state invites reading them as the new result.
+    trainsEl.textContent = "";
+    resultsHead.textContent = "";
+    provenance.textContent = "";
+    if (skeletonHead) skeletonHead.hidden = false;
+    skeletonEl.hidden = false;
+    results.hidden = false;
+    results.setAttribute("aria-busy", "true");
+  }
+
+  function hideSkeleton() {
+    if (skeletonEl) {
+      skeletonEl.hidden = true;
+      skeletonEl.textContent = "";
+    }
+    if (skeletonHead) skeletonHead.hidden = true;
+    results.removeAttribute("aria-busy");
   }
 
   function metric(label, value, tone, note, aspect) {
@@ -755,6 +872,7 @@
   }
 
   function render(data, params, offCorridor) {
+    hideSkeleton();
     trainsEl.textContent = "";
     if (!data.trains || !data.trains.length) {
       results.hidden = true;
@@ -821,6 +939,7 @@
     var corridor = Q.inCorridor(params.from, params.to);
     submit.disabled = true;
     say("Working out when you would need to board…");
+    showSkeleton();
 
     lookbackDays(params)
       .then(function (back) {
@@ -861,6 +980,7 @@
         render(mergeDays(ok), params, !corridor);
       })
       .catch(function (err) {
+        hideSkeleton();
         results.hidden = true;
         say(err.message === "Failed to fetch"
           ? "Could not reach the API at " + CFG.apiBase
