@@ -2,17 +2,30 @@
   "_comment": [
     "Trust policy for GateTimeRefreshRole: GitHub Actions OIDC only.",
     "No AWS access key exists for this role and none is ever created.",
-    "The sub condition pins the repository AND the branch. Without the ref",
-    "pin, any branch in the repo -- including one a pull request creates --",
-    "could assume the role. StringEquals, not StringLike: a wildcard here is",
-    "how 'repo:dtw-code/gatetime:*' quietly becomes 'any workflow we host'.",
-    "aud is checked because a token minted for another audience must not be",
-    "accepted even if its sub matches."
+    "",
+    "The repository was renamed dtw-code/gatetime -> dtw-code/RailDrishti on",
+    "20 Dec 2026, and it has GitHub's IMMUTABLE SUBJECT claims turned on",
+    "(repos/.../actions/oidc/customization/sub reports use_immutable_subject",
+    "true, sub_claim_prefix repo:dtw-code@193790962/RailDrishti@1501189790).",
+    "So the sub a runner presents carries the numeric owner and repository ids,",
+    "not the names. A name-based sub can never match again, which is exactly",
+    "why the first two workflow_dispatch runs failed with",
+    "'Not authorized to perform sts:AssumeRoleWithWebIdentity'. The ids also",
+    "mean a future rename does not break this again.",
+    "",
+    "Two subs, both pinned: the environment the refresh job declares, and main.",
+    "StringEquals, not StringLike: a wildcard here is how one repo quietly",
+    "becomes 'any workflow we host'. aud is checked because a token minted for",
+    "another audience must not be accepted even if its sub matches.",
+    "",
+    "This file was rebuilt FROM the live policy read back with iam:GetRole on",
+    "20 Dec 2026, not retyped -- the previous copy here had already drifted",
+    "(it carried Sid GitHubActionsOnMainOnly and only one sub)."
   ],
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "GitHubActionsOnMainOnly",
+      "Sid": "GitHubActionsRefreshOnly",
       "Effect": "Allow",
       "Principal": {
         "Federated": "arn:aws:iam::801356803040:oidc-provider/token.actions.githubusercontent.com"
@@ -21,7 +34,10 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:dtw-code/gatetime:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:sub": [
+            "repo:dtw-code@193790962/RailDrishti@1501189790:environment:production",
+            "repo:dtw-code@193790962/RailDrishti@1501189790:ref:refs/heads/main"
+          ]
         }
       }
     }
