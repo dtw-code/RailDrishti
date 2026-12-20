@@ -241,8 +241,15 @@ check("warnings are presented as context, not as an adjustment",
 check("the verdict is presented as a frequency, not a promise",
       "not a promise" in prose)
 check("provenance is shown", "data_version" in (WEB / "app.js").read_text("utf-8"))
+# The check is about what the code DOES, so the comments come out first.
+# A sentence explaining that p_miss is compared rather than subtracted
+# contains "p_miss -" and would otherwise fail the very rule it documents.
+# Checkpoint R strips comments for the same reason.
+_app_src = (WEB / "app.js").read_text("utf-8")
+_app_code = re.sub(r"^\s*//.*$", "",
+                   re.sub(r"/\*.*?\*/", "", _app_src, flags=re.S), flags=re.M)
 check("no probability is computed in the page",
-      not re.search(r"p_miss\s*[*+/-]", (WEB / "app.js").read_text("utf-8")),
+      not re.search(r"p_miss\s*[*+/-]", _app_code),
       "p_miss is only read and formatted")
 
 # --------------------------------------------------------------------------

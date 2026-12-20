@@ -706,6 +706,51 @@
       .catch(function () { return 1; });
   }
 
+  /* How much is known about a train, as a rank.
+
+     Sorting on the number alone put a train with nothing recorded above
+     one with five clean arrivals, because an absent figure sorts wherever
+     you decide to put it. Evidence comes first instead: a reader should
+     not have to scan past the unknowns to reach the trains that are
+     actually known to work. */
+  function evidenceRank(t) {
+    if (t.p_miss !== null && t.p_miss !== undefined) return 0;  // validated
+    var rc = t.recent;
+    if (!rc || !rc.trips_considered) return 3;                  // nothing
+    return rc.recommendable === false ? 2 : 1;                  // thin : solid
+  }
+
+  /* Arriving in time comes before everything: a train that cannot get you
+     there is no use however well documented. Then the strength of the
+     evidence, then how good the news is within that, then the tightest
+     margin -- the latest you could leave and still make it. */
+  function byConfidence(a, b) {
+    var am = a.slack_min >= 0 ? 0 : 1;
+    var bm = b.slack_min >= 0 ? 0 : 1;
+    if (am !== bm) return am - bm;
+
+    var ae = evidenceRank(a);
+    var be = evidenceRank(b);
+    if (ae !== be) return ae - be;
+
+    /* Compared, never computed. Ordering two records does not need a rate
+       to exist: "4 of 5 beats 3 of 5" is a.met * b.trips against
+       b.met * a.trips, which is integer arithmetic on counts the API
+       sent and invents no figure the page could then be tempted to show.
+       The same for p_miss -- it is compared, not subtracted. */
+    if (ae === 0) {
+      if (a.p_miss !== b.p_miss) return a.p_miss < b.p_miss ? -1 : 1;
+    } else if (ae === 1 || ae === 2) {
+      var an = a.recent.trips_considered;
+      var bn = b.recent.trips_considered;
+      var lhs = (a.recent.met_deadline || 0) * bn;
+      var rhs = (b.recent.met_deadline || 0) * an;
+      if (lhs !== rhs) return rhs - lhs;             // better record first
+      if (an !== bn) return bn - an;                 // 5 of 5 before 3 of 3
+    }
+    return (a.slack_min || 0) - (b.slack_min || 0);
+  }
+
   /* One card per train, not per boarding day. Where a train can be caught
      on more than one day, keep the latest departure that still arrives in
      time, else the one that misses by least. */
@@ -731,15 +776,7 @@
     });
     if (!head) return null;
     var trains = Object.keys(best).map(function (k) { return best[k]; });
-    trains.sort(function (a, b) {
-      var am = a.slack_min >= 0 ? 0 : 1;
-      var bm = b.slack_min >= 0 ? 0 : 1;
-      if (am !== bm) return am - bm;
-      var ap = (a.p_miss === null || a.p_miss === undefined) ? 2 : a.p_miss;
-      var bp = (b.p_miss === null || b.p_miss === undefined) ? 2 : b.p_miss;
-      if (ap !== bp) return ap - bp;
-      return (a.slack_min || 0) - (b.slack_min || 0);
-    });
+    trains.sort(byConfidence);
     var out = {};
     Object.keys(head).forEach(function (k) { out[k] = head[k]; });
     out.trains = trains;
@@ -762,7 +799,7 @@
       data.trains.length + (data.trains.length === 1 ? " train, " : " trains, ")
       + params.from + " to " + params.to
       + ", to arrive by " + params.time + " on " + dayLabel(params.date)
-      + (offCorridor ? "." : ", best chance first.");
+      + (offCorridor ? ", best recent record first." : ", best chance first.");
     results.hidden = false;
     if (shell) shell.classList.remove("is-home");
     renderWarnings(data.context);

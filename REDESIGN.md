@@ -755,3 +755,29 @@ now match the rule rather than one spelling of it, and `--minify` is back:
 Two R assertions were rewritten, not deleted: a search now makes one request
 per boarding day rather than one in total, so "fetched at most once" became
 "one request serves every card that boards the same day".
+
+## 14. Ordered by how much is known, not by the number alone
+
+Sorting on the figure alone put a train with nothing recorded above one with
+five clean arrivals, because an absent value sorts wherever you decide to
+put it. The order is now, in sequence:
+
+1. **arrives in time** — a train that cannot get you there is no use
+   however well documented;
+2. **strength of evidence** — a validated probability, then a recent record
+   solid enough to recommend on, then a thin one, then nothing;
+3. **how good that evidence is** — lowest chance of missing, or the best
+   recent record, 5 of 5 ahead of 3 of 3;
+4. **tightest margin** — the latest you could leave and still make it.
+
+Measured on BBS → HWH, arrive by 09:00 on 22 Dec: ten `5 of 5` trains, then
+`3 of 3`, `2 of 2`, five `1 of 1`, and `no completed trips` last — which had
+been sitting at the top.
+
+Nothing is computed to achieve this. Ordering two records needs no rate:
+"4 of 5 beats 3 of 5" is `a.met * b.trips` against `b.met * a.trips`,
+integer arithmetic on counts the API sent, and `p_miss` is compared rather
+than subtracted. Both checkpoints assert that the page derives no
+probability, and both now strip comments before looking — a sentence
+explaining that p_miss is compared rather than subtracted contains
+"p_miss -" and failed the rule it documented.
