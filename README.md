@@ -246,7 +246,7 @@ flowchart TB
     subgraph aws["AWS · ap-southeast-2 · account 801356803040"]
         AMP["<b>Amplify Hosting</b><br/>gatetime-web · platform WEB<br/>manual deploy, no build step<br/>auto-build OFF"]
         GW["<b>API Gateway HTTP API</b><br/>kh1qigfraj · $default stage<br/>throttle 5 rps / burst 5<br/>CORS allow-list, never '*'<br/>access logs OFF"]
-        L["<b>Lambda</b> gatetime-api<br/>python3.12 · 1769 MB · 15 s<br/>reserved concurrency 5<br/>FastAPI + Mangum"]
+        L["<b>Lambda</b> gatetime-api<br/>python3.12 · 1769 MB · 15 s<br/>bounded by the account<br/>ceiling of 10<br/>FastAPI + Mangum"]
         S3["<b>S3</b> gatetime-artefacts-801356803040<br/>17 artefacts · 20.8 MB<br/>block public access ON<br/>lifecycle policy"]
         DDB["<b>DynamoDB</b> gatetime-cache<br/>on-demand, capped 10 R / 10 W<br/>TTL on <code>ttl</code>, epoch seconds"]
         CW["<b>CloudWatch Logs</b><br/>7-day retention"]
@@ -329,7 +329,7 @@ build side and the request side cannot disagree about what a valid dataset is.
 
 | service | role | cost control applied |
 | --- | --- | --- |
-| **Lambda** `gatetime-api` | The whole API. One function, one log group. | Reserved concurrency **5** (account ceiling is 10); 15 s timeout; 1769 MB |
+| **Lambda** `gatetime-api` | The whole API. One function, one log group. | 15 s timeout; 1769 MB. A reserved cap is attempted on every deploy and **refused**: AWS rejects any reservation leaving fewer than 10 unreserved, and this account's total is 10. The bound is that ceiling, and the deploy records the refusal rather than assuming it. |
 | **API Gateway HTTP API** | Public edge. Cheaper and simpler than REST API. | Throttle **5 rps / burst 5**; access logging **off** (it bills per request on a public endpoint) |
 | **S3** | Frozen artefacts + deployment zip. | Block public access **on**; lifecycle policy; 7-day abort of incomplete multipart |
 | **DynamoDB** `gatetime-cache` | Response cache. One partition key, no GSI — every access pattern is a point lookup. | On-demand, **capped at 10 read / 10 write units**; TTL on `ttl` |
@@ -623,8 +623,8 @@ explains every number from that train's own record, and tells you plainly where
 it does not know. It runs serverless on AWS — Lambda behind a throttled HTTP
 API, S3 artefacts, DynamoDB with TTL, Amplify for the frontend, GitHub OIDC for
 a daily refresh that reaches a running container with no deployment — for under
-a dollar, with concurrency capped on every resource and the expensive half of
-AWS explicitly denied, because a demo that bankrupts you is not a demo. And when
+a dollar, with a rate cap on every resource that accepts one and the
+expensive half of AWS explicitly denied, because a demo that bankrupts you is not a demo. And when
 the machine-learning model lost to a one-line baseline at both tiers, we shipped
 the baseline and kept the model as the evidence.
 
