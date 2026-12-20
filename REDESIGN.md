@@ -688,3 +688,70 @@ restates the figure beside it and never replaces or adjusts it.
 
 Verified at 375 px and desktop, both paths, no horizontal overflow. All four
 gates pass. Bundle 196,431 B of 200,000.
+
+## 13. The date is the deadline, and the boarding day is worked out
+
+The form asked for the day you travel and pinned the deadline to it, so a
+meeting at 09:00 on the 22nd could not be expressed: every overnight train
+read as badly late, and the hero's own "for your 9 AM deadline" named the
+journey the form could not describe.
+
+**The date now means the day you must arrive.** `searchUrl` and
+`recommendUrl` take an optional `deadlineDate` and fall back to `date`, so
+the deadline can outlive the boarding day. The API always allowed this; only
+the frontend had collapsed the two.
+
+### How far back to look
+
+Not a guess, and not D−1. `/legs` reports a real scheduled `duration_min`
+per train, so the lookback is read from the longest on the pair:
+
+| pair | longest run | days back |
+| --- | --- | --- |
+| LKO → NDLS | 565 min | 1 |
+| MAS → NDLS | 2,385 min (1.66 d) | 2 |
+| TVC → NDLS | 3,163 min (2.20 d) | 3 |
+| TEN → JAT | 3,752 min (2.61 d) | 3 |
+
+Capped at four days; one day if `/legs` is silent, which still covers every
+overnight train. One `/search` or `/recommend` per boarding day, merged.
+
+`addDays` works in UTC on the Y-M-D parts alone — local-time date maths can
+shift a day across a DST boundary, and these are calendar dates. Checked
+across a month end, a year end and a leap day: 2026-01-01 −1 → 2025-12-31,
+2027-01-02 −3 → 2026-12-30, 2024-03-01 −1 → 2024-02-29.
+
+### One card per train
+
+Where a train can be caught on more than one day, the option kept is the
+latest departure that still arrives in time, else the one that misses by
+least. Ranked: arrives in time first, then by chance, then tightest.
+
+Every card now carries **both** dates. Hiding the arrival date when it
+matched the boarding day concealed the more useful fact — that a train
+boarding Monday and arriving Monday afternoon is sixteen hours early for a
+Tuesday deadline.
+
+Verified live, TEN → JAT arriving by 09:00 on 24 Dec: four boarding days
+requested, all with the 24th as the deadline, and the one train reported as
+**board Mon 21 Dec → arrives Thu 24 Dec 08:32**, 17 min past the deadline
+once the 45-minute last mile is counted.
+
+The recent-record cache is now keyed by boarding day, so trains sharing a
+day still share one request.
+
+### The stylesheet, and the limit that was nearly nudged
+
+This took the bundle to 201,619 B. The limit was not raised. Minification
+had been switched off during R1 because an A5 check matched the literal
+`@media (max-width: 30rem)` and a minifier removes that space — an
+assertion about formatting masquerading as one about behaviour. Both that
+check and the aspect-colour check (which required quotes a minifier drops)
+now match the rule rather than one spelling of it, and `--minify` is back:
+
+    styles.css  56,965 -> 37,234 B
+    bundle     201,619 -> 182,090 B, 17,910 to spare
+
+Two R assertions were rewritten, not deleted: a search now makes one request
+per boarding day rather than one in total, so "fetched at most once" became
+"one request serves every card that boards the same day".

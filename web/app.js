@@ -38,11 +38,9 @@
 
   /* ---- the station fields ---------------------------------------------
      Once two dropdowns of the eight corridor stations; now open to all
-     9,923, by code or name, with /stations supplying suggestions.
-     The corridor itself has not moved: /search is still fixed to it by the
-     API, which answers 422 for anything else. What changed is that an
-     off-corridor pair now goes to /recommend, which covers the whole index
-     and says plainly it has no validated probability. See submit. */
+     9,923. /search is still fixed to the corridor by the API, which
+     answers 422 otherwise, so an off-corridor pair goes to /recommend.
+     See submit. */
 
   function seedOptions(listId, options) {
     var dl = document.getElementById(listId);
@@ -187,11 +185,13 @@
      shown. The page computes no rate and no probability: `observed_success_
      rate` arrives as the string "3 of 5". */
 
-  var recent = { key: null, promise: null, waiting: [] };
+  var recent = {};   // boarding-day key -> promise of its record
 
-  function recentKey(params) {
-    return params.from + "|" + params.to + "|" + params.date + "|"
-      + params.time + "|" + params.lastMileMin;
+  /* Keyed by the day you BOARD: that is what /recommend is asked for, and
+     trains sharing a day share one request. */
+  function recentKey(params, boardingDate) {
+    return params.from + "|" + params.to + "|" + boardingDate + "|"
+      + params.date + "|" + params.time + "|" + params.lastMileMin;
   }
 
   function byTrainOf(data) {
@@ -202,19 +202,18 @@
 
   /* Off-corridor the page already HAS the /recommend response, so opening
      a run log must not ask for it a second time. */
-  function primeRecent(params, data) {
-    recent.key = recentKey(params);
-    recent.promise = Promise.resolve(byTrainOf(data));
+  function primeRecent(params, boardingDate, data) {
+    recent[recentKey(params, boardingDate)] = Promise.resolve(byTrainOf(data));
   }
 
-  function recentFor(params) {
-    var key = recentKey(params);
-    if (recent.key === key && recent.promise) return recent.promise;
-    recent.key = key;
-    recent.promise = Promise.resolve()
+  function recentFor(params, boardingDate) {
+    var key = recentKey(params, boardingDate);
+    if (recent[key]) return recent[key];
+    recent[key] = Promise.resolve()
       .then(function () {
         return fetch(V3.recommendUrl(CFG.apiBase, {
-          from: params.from, to: params.to, date: params.date,
+          from: params.from, to: params.to, date: boardingDate,
+          deadlineDate: params.date,
           time: params.time, lastMileMin: params.lastMileMin, trips: 5
         }), { headers: { accept: "application/json" } });
       })
@@ -223,7 +222,7 @@
         return r.json();
       })
       .then(byTrainOf);
-    return recent.promise;
+    return recent[key];
   }
 
   function tripRow(trip) {
@@ -383,9 +382,19 @@
 
     var when = el("div", "mono-row-scroll flex flex-wrap items-center "
       + "gap-gutter-sm text-dark-on-surface-variant pt-1");
+    /* Both ends, always dated. Hiding the arrival date when it matched
+       the boarding day hid the more useful fact: that a train boarding
+       Monday and arriving Monday afternoon is sixteen hours early for a
+       Tuesday morning deadline. A bare clock time cannot say that. */
+    var bDay = t.boarding_date || params.date;
+    var aDay = String(t.sched_arrival || "").slice(0, 10);
+    when.appendChild(el("span",
+      "font-mono text-mono-md text-dark-primary tabular-nums",
+      "board " + dayLabel(bDay)));
     when.appendChild(el("span",
       "font-mono text-mono-md text-dark-on-surface tabular-nums",
-      "arrives " + Q.clockText(t.sched_arrival) + " IST"));
+      "arrives " + (aDay ? dayLabel(aDay) + " " : "")
+        + Q.clockText(t.sched_arrival) + " IST"));
     if (t.is_cancelled) {
       when.appendChild(el("span", "font-label text-label-md text-dark-error "
         + "px-2 py-0.5 rounded bg-dark-error-container/40", "cancelled"));
@@ -533,11 +542,10 @@
       recentLoaded = true;
       recentSlot.appendChild(el("p", "font-body text-body-sm "
         + "text-dark-on-surface-variant", "Reading the recent record…"));
-      recentFor(params).then(function (res) {
+      recentFor(params, t.boarding_date || params.date).then(function (res) {
         renderRecent(recentSlot, res.byTrain[t.train_number]);
       }).catch(function (err) {
-        recent.key = null;
-        recent.promise = null;
+        delete recent[recentKey(params, t.boarding_date || params.date)];
         recentLoaded = false;
         recentSlot.textContent = "";
         recentSlot.appendChild(el("p", "font-body text-body-sm "
@@ -655,6 +663,89 @@
     };
   }
 
+  /* ---- which day do you board? -----------------------------------------
+     The form's date is the day you must ARRIVE: that is the fact a
+     traveller has. Which day to board is arithmetic, done here.
+
+     The lookback is read, not guessed: /legs reports a scheduled duration
+     per train, so the longest sets it. Lucknow to Delhi needs one day
+     back; Tirunelveli to Jammu Tawi runs 2.6 days and needs three.
+     Assuming D-1 would hide every multi-day train on the network. */
+
+  var MAX_LOOKBACK_DAYS = 4;   // longer than any scheduled run in the index
+
+  /* UTC on the Y-M-D parts alone: local-time Date maths can shift a day
+     across a DST boundary, and these are calendar dates, not instants. */
+  function addDays(iso, n) {
+    var p = String(iso).split("-");
+    var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function dayLabel(iso) {
+    var p = String(iso).split("-");
+    var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    return d.toLocaleDateString("en-GB",
+      { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  }
+
+  function lookbackDays(params) {
+    return fetch(V3.legsUrl(CFG.apiBase, params.from, params.to, params.date),
+                 { headers: { accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var longest = ((d && d.trains) || []).reduce(function (a, t) {
+          return Math.max(a, Number(t.duration_min) || 0);
+        }, 0);
+        if (!longest) return 1;
+        return Math.min(MAX_LOOKBACK_DAYS, Math.ceil(longest / 1440));
+      })
+      // One day back still covers every overnight train, which is the
+      // common case; a failed lookup must not lose those.
+      .catch(function () { return 1; });
+  }
+
+  /* One card per train, not per boarding day. Where a train can be caught
+     on more than one day, keep the latest departure that still arrives in
+     time, else the one that misses by least. */
+  function bestOption(a, b) {
+    var am = a.slack_min >= 0;
+    var bm = b.slack_min >= 0;
+    if (am !== bm) return am ? a : b;
+    if (am) return a.slack_min <= b.slack_min ? a : b;
+    return a.slack_min >= b.slack_min ? a : b;
+  }
+
+  function mergeDays(results) {
+    var best = {};
+    var head = null;
+    results.forEach(function (res) {
+      if (!res || !res.data) return;
+      if (!head) head = res.data;
+      (res.data.trains || []).forEach(function (t) {
+        t.boarding_date = res.date;
+        var k = t.train_number;
+        best[k] = best[k] ? bestOption(t, best[k]) : t;
+      });
+    });
+    if (!head) return null;
+    var trains = Object.keys(best).map(function (k) { return best[k]; });
+    trains.sort(function (a, b) {
+      var am = a.slack_min >= 0 ? 0 : 1;
+      var bm = b.slack_min >= 0 ? 0 : 1;
+      if (am !== bm) return am - bm;
+      var ap = (a.p_miss === null || a.p_miss === undefined) ? 2 : a.p_miss;
+      var bp = (b.p_miss === null || b.p_miss === undefined) ? 2 : b.p_miss;
+      if (ap !== bp) return ap - bp;
+      return (a.slack_min || 0) - (b.slack_min || 0);
+    });
+    var out = {};
+    Object.keys(head).forEach(function (k) { out[k] = head[k]; });
+    out.trains = trains;
+    return out;
+  }
+
   function render(data, params, offCorridor) {
     trainsEl.textContent = "";
     if (!data.trains || !data.trains.length) {
@@ -668,12 +759,10 @@
       trainsEl.appendChild(renderTrain(t, scale, i === 0, params));
     });
     resultsHead.textContent =
-      data.trains.length + " trains, " + params.from + " to " + params.to
-      + " on " + params.date
-      + (offCorridor
-         ? ", by arrival time."
-         : ", ranked by the chance of arriving in time for "
-            + params.time + ".");
+      data.trains.length + (data.trains.length === 1 ? " train, " : " trains, ")
+      + params.from + " to " + params.to
+      + ", to arrive by " + params.time + " on " + dayLabel(params.date)
+      + (offCorridor ? "." : ", best chance first.");
     results.hidden = false;
     if (shell) shell.classList.remove("is-home");
     renderWarnings(data.context);
@@ -724,30 +813,46 @@
        get is a probability, because none has been validated for it. The
        API says so itself, per train, and that wording is what is shown. */
     var corridor = Q.inCorridor(params.from, params.to);
-    var url;
-    try {
-      url = corridor
-        ? Q.searchUrl(CFG.apiBase, params)
-        : V3.recommendUrl(CFG.apiBase, {
-            from: params.from, to: params.to, date: params.date,
-            time: params.time, lastMileMin: params.lastMileMin, trips: 5
-          });
-    } catch (err) {
-      say(err.message, "error");
-      return;
-    }
     submit.disabled = true;
-    say("Checking recorded arrivals for " + params.date + "…");
-    fetch(url, { headers: { "accept": "application/json" } })
-      .then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (b) {
-          if (!r.ok) throw new Error(explain(r, b));
-          return b;
-        });
+    say("Working out when you would need to board…");
+
+    lookbackDays(params)
+      .then(function (back) {
+        var dates = [];
+        for (var i = back; i >= 0; i--) dates.push(addDays(params.date, -i));
+        say(dates.length === 1
+          ? "Checking trains boarding " + dayLabel(dates[0]) + "…"
+          : "Checking trains boarding " + dayLabel(dates[0]) + " to "
+            + dayLabel(dates[dates.length - 1]) + "…");
+        return Promise.all(dates.map(function (bd) {
+          var q = {
+            from: params.from, to: params.to, date: bd,
+            deadlineDate: params.date, time: params.time,
+            lastMileMin: params.lastMileMin, trips: 5
+          };
+          var url = corridor
+            ? Q.searchUrl(CFG.apiBase, q)
+            : V3.recommendUrl(CFG.apiBase, q);
+          return fetch(url, { headers: { accept: "application/json" } })
+            .then(function (r) {
+              return r.json().catch(function () { return null; })
+                .then(function (b) {
+                  if (!r.ok) throw new Error(explain(r, b));
+                  if (!corridor) primeRecent(params, bd, b);
+                  return { date: bd, data: corridor ? b : asSearchShape(b) };
+                });
+            })
+            // A boarding day with nothing on it must not sink the rest.
+            .catch(function (e) { return { date: bd, data: null, error: e }; });
+        }));
       })
-      .then(function (data) {
-        if (!corridor) primeRecent(params, data);
-        render(corridor ? data : asSearchShape(data), params, !corridor);
+      .then(function (results) {
+        var ok = results.filter(function (r) { return r.data; });
+        if (!ok.length) {
+          var first = results[0] && results[0].error;
+          throw new Error(first ? first.message : "No trains for that pair.");
+        }
+        render(mergeDays(ok), params, !corridor);
       })
       .catch(function (err) {
         results.hidden = true;

@@ -39,7 +39,10 @@
     q.set("to", code(p.to, "to"));
     q.set("date", p.date);
     // URLSearchParams percent-encodes the "+". Built by hand, it would not.
-    q.set("deadline", deadlineIso(p.date, p.time));
+    // p.date is the day you BOARD; the deadline may fall on a later
+    // one, so it carries its own date and falls back to the old
+    // behaviour when none is given.
+    q.set("deadline", deadlineIso(p.deadlineDate || p.date, p.time));
     q.set("last_mile_min", String(Math.max(0, Math.min(600,
       Math.round(Number(p.lastMileMin) || 0)))));
     if (p.trips) q.set("trips", String(p.trips));

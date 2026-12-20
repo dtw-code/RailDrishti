@@ -186,8 +186,15 @@ check("those are the engine's own verdict strings",
       {t1.SAFE, t1.RISKY, t1.AVOID} <= set(verdicts),
       f"{t1.SAFE}, {t1.RISKY}, {t1.AVOID}")
 css = (WEB / "styles.css").read_text("utf-8")
+# A minifier drops the quotes from an attribute selector, so the rule is
+# matched by shape rather than by one spelling of it.
+def has_aspect_rule(name: str) -> bool:
+    return re.search(r'\[data-aspect=["\']?' + re.escape(name)
+                     + r'["\']?\]', css) is not None
+
+
 check("each aspect has a colour in the stylesheet",
-      all(f'[data-aspect="{a}"]' in css for a in set(aspects)),
+      all(has_aspect_rule(a) for a in set(aspects)),
       ", ".join(sorted(set(aspects))))
 
 check("negative slack reads as past the deadline, not as a minus sign",
@@ -202,7 +209,13 @@ section("5. 375 px, and the floor below the design")
 
 check("the viewport meta is present",
       'name="viewport"' in html and "width=device-width" in html)
-check("there is a narrow-width rule", "@media (max-width: 30rem)" in css,
+# Written as a pattern, not a literal: this asserts that a narrow-width
+# rule EXISTS, and a minifier that removes the space after the colon does
+# not change whether it does. The literal form of this check is why the
+# stylesheet shipped unminified, at roughly a third more bytes than it
+# needed, for the whole of R1.
+check("there is a narrow-width rule",
+      re.search(r"@media\s*\(\s*max-width:\s*30rem\s*\)", css) is not None,
       "30rem = 480px, so 375px is inside it")
 fixed = re.findall(r"width:\s*(\d{3,})px", css)
 check("no fixed pixel width can overflow a 375 px screen",

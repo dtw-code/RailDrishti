@@ -236,9 +236,14 @@ check("it is fetched lazily, not on every search",
       and "toggle.addEventListener" in app,
       "nothing is requested unless a run log is opened")
 
-check("one request serves every card",
-      "recent.key" in app and "recent.promise" in app,
-      "the response carries all trains, so it is fetched at most once")
+# Was "fetched at most once", asserted through recent.key/recent.promise.
+# A search now covers several boarding days, so there is one response per
+# day rather than one in total, and the cache is keyed by day. The claim
+# worth holding is unchanged: no card fetches for itself.
+check("one request serves every card that boards the same day",
+      "function recentKey" in app and "recent[key]" in app
+      and "boardingDate" in app,
+      "the day's response carries all its trains, so it is fetched once")
 
 check("the individual recent trips are rendered, not just a rate",
       "tripRow" in app and "start_date" in app and "trip.met" in app)
@@ -258,7 +263,7 @@ check("the two records stay in separate tiles",
 
 check("a failed recent fetch leaves the search figures standing",
       "The figures above are unaffected" in app
-      and "recent.promise = null" in app,
+      and "delete recent[" in app,
       "and the failure is not cached, so reopening retries")
 
 # --------------------------------------------------------------------------
