@@ -27,6 +27,117 @@
     return n;
   }
 
+  /* ---- skeletons -------------------------------------------------------
+
+     The same idea as the assess tab's, applied to these two outputs: a
+     placeholder built from the REAL wrappers, so it inherits the panel's
+     border, radius, padding and gaps instead of restating them and drifting
+     when they change. `.journey`, `.cx-head`, `.cx-risk` and `.cx-conn` are
+     one shared panel rule in the stylesheet, which is why reusing the class
+     names is enough to get the shape right.
+
+     Both are sized well under what they stand in for -- these outputs are
+     tall (a journey is ~887px, a whole feasibility answer ~2 400px) and a
+     placeholder that guessed high would push the page down and then yank it
+     back up. Reserving too little only ever settles downward by a little.
+
+     `sk` is deliberately a local copy of app.js's: these two files already
+     keep their own `el`, and a five-line helper is not worth a new global
+     between them. */
+
+  function sk(width, height) {
+    var b = el("div", "sk");
+    b.style.width = width;
+    b.style.height = height + "px";
+    return b;
+  }
+
+  function skRows(n, height, gap) {
+    var box = el("div", null);
+    box.style.display = "flex";
+    box.style.flexDirection = "column";
+    box.style.gap = (gap || 6) + "px";
+    for (var i = 0; i < n; i++) box.appendChild(sk("100%", height));
+    return box;
+  }
+
+  function showSkeleton(host, build) {
+    if (!host) return;
+    host.textContent = "";
+    host.setAttribute("aria-busy", "true");
+    host.setAttribute("aria-hidden", "true");
+    build(host);
+    host.hidden = false;
+  }
+
+  // Called however the request ends. The success paths empty the host
+  // themselves; this exists so the ARIA state cannot outlive the wait.
+  function endSkeleton(host) {
+    if (!host) return;
+    host.removeAttribute("aria-busy");
+    host.removeAttribute("aria-hidden");
+  }
+
+  // One retrospective journey: its dated header, the four totals, the
+  // where-time-went chart, and the first few rows of the stop table.
+  function journeySkeleton() {
+    var sec = el("section", "journey");
+    var head = el("header", "journey-head");
+    head.appendChild(sk("11rem", 20));
+    head.appendChild(sk("5rem", 20));
+    sec.appendChild(head);
+
+    var totals = el("dl", "totals");
+    for (var i = 0; i < 4; i++) {
+      var dt = el("dt", null);
+      dt.appendChild(sk("9rem", 13));
+      var dd = el("dd", null);
+      dd.appendChild(sk("4rem", 13));
+      totals.appendChild(dt);
+      totals.appendChild(dd);
+    }
+    sec.appendChild(totals);
+
+    sec.appendChild(sk("100%", 140));   // the chart
+    sec.appendChild(skRows(5, 13));     // the stop table
+    return sec;
+  }
+
+  // Two journeys, where the form asks for three: fewer placeholders than
+  // answers, never more.
+  function perfSkeleton(host) {
+    for (var i = 0; i < 2; i++) host.appendChild(journeySkeleton());
+  }
+
+  // The feasibility answer in outline: the verdict, the itinerary, the
+  // riskiest connection, one connection panel.
+  function cxSkeleton(host) {
+    var head = el("div", "cx-head");
+    head.appendChild(sk("14rem", 22));
+    head.appendChild(sk("100%", 13));
+    head.appendChild(sk("78%", 13));
+    host.appendChild(head);
+
+    var itin = el("ol", "cx-itin");
+    for (var i = 0; i < 2; i++) {
+      var li = el("li", null);
+      li.appendChild(sk("70%", 15));
+      itin.appendChild(li);
+    }
+    host.appendChild(itin);
+
+    var risk = el("div", "cx-risk");
+    risk.appendChild(sk("12rem", 18));
+    risk.appendChild(sk("100%", 13));
+    risk.appendChild(sk("58%", 13));
+    host.appendChild(risk);
+
+    var conn = el("section", "cx-conn");
+    conn.appendChild(sk("10rem", 18));
+    conn.appendChild(skRows(4, 13));
+    host.appendChild(conn);
+  }
+
   function get(url) {
     return fetch(url, { headers: { "accept": "application/json" } })
       .then(function (r) {
@@ -227,10 +338,12 @@
       return;
     }
     perfStatus.textContent = "Reading journey records…";
-    perfOut.hidden = true;
+    showSkeleton(perfOut, perfSkeleton);
     get(url).then(function (data) {
+      endSkeleton(perfOut);
       perfOut.textContent = "";
       if (!data.found) {
+        perfOut.hidden = true;
         perfStatus.textContent = data.message || "No journeys for this train.";
         return;
       }
@@ -251,6 +364,9 @@
           .catch(function () { /* context only: its absence changes nothing */ });
       }
     }).catch(function (err) {
+      endSkeleton(perfOut);
+      perfOut.textContent = "";
+      perfOut.hidden = true;
       perfStatus.textContent = err.message;
     });
   }
@@ -515,12 +631,16 @@
       return;
     }
     cxStatus.textContent = "reconstructing the last " + journeys + " journeys…";
-    cxOut.hidden = true;
+    showSkeleton(cxOut, cxSkeleton);
     get(url).then(function (d) {
+      endSkeleton(cxOut);
       cxStatus.textContent = "";
-      renderFeasibility(d);
+      renderFeasibility(d);          // empties cxOut itself
       cxOut.hidden = false;
     }).catch(function (e) {
+      endSkeleton(cxOut);
+      cxOut.textContent = "";
+      cxOut.hidden = true;
       cxStatus.textContent = e.message;
     });
   });
