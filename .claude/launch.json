@@ -4,7 +4,11 @@
     {
       "name": "gatetime-web",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "5173", "--directory", "web"],
+      "runtimeArgs": [
+        "scripts/devserver.py",
+        "5173",
+        "web"
+      ],
       "port": 5173
     }
   ]
