@@ -70,10 +70,83 @@ def check(label: str, passed: bool, detail: str = "") -> None:
           + (f" — {detail}" if detail else ""))
 
 
+def seed_from_published() -> None:
+    """Make the PUBLISHED artefact set present locally before anything else.
+
+    DEFECT FIXED 20 Dec 2026, found by the first run that got far enough to be
+    validated — the OIDC repair above it had been hiding this one.
+
+    Everything below this function is incremental: it reads what is on disk,
+    works out the difference against upstream, and writes only that. The
+    docstring says so — "downloads only the days missing locally". That is
+    true, and it is exactly the problem, because `data/` is gitignored in its
+    entirety. On the development machine the directory is full, so the
+    assumption holds and every local run passed. On a clean GitHub runner the
+    directory is EMPTY, and nothing here rebuilds the four `dist/` model
+    artefacts: they are outputs of the training checkpoints, not of a refresh.
+
+    `artefacts.collect()` lists only files that exist, so the manifest came
+    out describing a set with no `distributions.parquet` in it, and the
+    validator refused to publish it — correctly, and with the exact words
+    "the v2 engines cannot load". The guard worked. What was missing was the
+    step that makes the candidate set a SUPERSET of the published one.
+
+    So: download the published set first, then refresh on top of it. The
+    candidate becomes "what is live, with a newer recent index", which is what
+    an incremental refresh is supposed to mean. A run that cannot reach S3
+    seeds nothing, the set stays short, and the validator stops it — the same
+    safe outcome as before, never a silent partial publish.
+
+    `ensure_local` is the function the Lambda's own cold start calls. Using it
+    here is the same reasoning the workflow already applies to validation:
+    the build side and the request side must not hold different ideas about
+    what a complete dataset is. It downloads only gaps and deletes nothing, so
+    on a developer's full `data/` it is a no-op.
+    """
+    from api import artefacts
+
+    if DRY:
+        remote = artefacts.fetch_remote_manifest()
+        if remote is None:
+            print("  seed: no published manifest readable — "
+                  "would seed nothing")
+            return
+        gaps = [e for e in remote["artefacts"]
+                if not (config.DATA / e["local"]).exists()]
+        print(f"  seed: would download {len(gaps)} of "
+              f"{len(remote['artefacts'])} published artefacts")
+        actions.append(f"would seed {len(gaps)} artefacts from the "
+                       f"published set ({remote['version']})")
+        return
+
+    report = artefacts.ensure_local(config.DATA)
+    got = len(report.get("downloaded", []))
+    version = report.get("manifest")
+    if version is None:
+        # No manifest in S3, or S3 is unreachable. Not fatal here: the
+        # validator is what decides whether the result may be published.
+        # collect() is only called here, on the branch that reports it:
+        # it sha256s every artefact, which is not work a healthy run needs.
+        present = artefacts.collect(config.DATA)
+        print("  seed: no published manifest readable — "
+              f"starting from the {len(present)} artefacts already on disk")
+        actions.append("seed skipped: no published manifest was readable")
+        return
+    print(f"  seed: {got} artefact(s) downloaded from the published set "
+          f"{version}, {len(report.get('already_present', []))} already here")
+    actions.append(f"seeded {got} artefact(s) from published set {version}")
+
+
 def main() -> int:
     started = time.perf_counter()
     print("\nRailDrishti — incremental refresh"
           + ("  (dry run: nothing is written)" if DRY else "") + "\n")
+
+    # Before anything incremental: start from what is actually live. On a
+    # clean runner this is the whole dataset; on a developer's machine it is
+    # a no-op. See the docstring -- this is the step whose absence made the
+    # refresh unpublishable from GitHub Actions.
+    seed_from_published()
 
     have = recent.local_days()
     print(f"  locally: {len(have)} collection days"
