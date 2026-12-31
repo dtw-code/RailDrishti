@@ -137,6 +137,53 @@ def seed_from_published() -> None:
     actions.append(f"seeded {got} artefact(s) from published set {version}")
 
 
+def refresh_station_master(stops: pd.DataFrame) -> int:
+    """Grow the seeded station catalogue; only the recent index rolls forward.
+
+    A station used exclusively on a pruned day must remain known. Rebuilding
+    from DataMeet and only the retained days lost such codes and caused the
+    Dec 29 and 30 refreshes to fail. Preserve names, sources and coordinates
+    in the published master; use DataMeet only to bootstrap a missing master.
+    """
+    master_path = stations.path()
+    observed = set(stops["station_code"].unique())
+    exists = master_path.exists()
+    if exists:
+        master = stations.load()
+        before = set(master["code"])
+        candidate = stations.add_observed_codes(master, observed)
+    else:
+        before = set()
+        candidate = stations.build(stops=stops)
+
+    after = set(candidate["code"])
+    # Checking identity, rather than row count alone, also catches an
+    # equal-sized swap of an old code for a new one. Never write that result.
+    lost = before - after
+    missing = observed - after
+    check("the station master retains every previously known code", not lost,
+          f"{len(before):,} previous, {len(after):,} candidate; "
+          f"{len(lost)} lost")
+    check("the candidate station master covers the retained index", not missing,
+          f"{len(missing)} missing")
+    check("the candidate station master has unique nonempty codes",
+          len(candidate) == len(after) and bool(after)
+          and candidate["code"].notna().all() and "" not in after)
+    if not ok:
+        actions.append("station master NOT written: validation failed")
+        return 0
+
+    new_codes = len(after - before)
+    if not exists or new_codes:
+        # Replace only after a complete parquet has been written. Writing on
+        # an unchanged refresh would alter the manifest unnecessarily.
+        tmp = master_path.with_suffix(".parquet.tmp")
+        candidate.to_parquet(tmp, index=False)
+        tmp.replace(master_path)
+    actions.append(f"station master: {len(after)} codes ({new_codes:+d})")
+    return new_codes
+
+
 def main() -> int:
     started = time.perf_counter()
     print("\nRailDrishti — incremental refresh"
@@ -214,24 +261,11 @@ def main() -> int:
             actions.append(f"pruned {day}")
 
     # --- the station master: only new codes matter -------------------------
-    master_path = stations.path()
     new_codes = 0
-    if not DRY and (fetched or not master_path.exists()):
+    if not DRY:
         stops = recent.load_days(n_days=config.RECENT_DAYS)
-        before = len(stations.load()) if master_path.exists() else 0
-        built = stations.build(stops=stops)
-        # Written only once it is at least as complete as what it replaces: a
-        # partial datameet response must not shrink the master.
-        if len(built) >= before:
-            built.to_parquet(master_path, index=False)
-            new_codes = len(built) - before
-            actions.append(f"station master: {len(built)} codes "
-                           f"({new_codes:+d})")
-        else:
-            actions.append(f"station master NOT written: rebuild had "
-                           f"{len(built)} codes against {before} on disk")
-            check("the rebuilt station master is not smaller", False,
-                  f"{len(built)} < {before}")
+        if ok:
+            new_codes = refresh_station_master(stops)
 
     # --- the weather grid: rebuilt only when its forecast runs short -------
     grid_rebuilt = False
@@ -281,7 +315,6 @@ def main() -> int:
         check("the newest local day matches upstream",
               days_now[-1] == available[-1], str(days_now[-1]))
 
-        stops = recent.load_days(n_days=config.RECENT_DAYS)
         check("every expected column is present",
               all(c in stops.columns for c in recent.COLUMNS),
               f"{len(stops):,} stop rows")
@@ -297,10 +330,13 @@ def main() -> int:
               fwd >= GRID_MIN_FORWARD_DAYS,
               f"{fwd} days, to {g.last_hour}")
 
-        m = stations.master()
+        master_frame = stations.load()
+        m = stations.StationMaster(master_frame)
+        missing_codes = set(stops["station_code"].unique()) - set(master_frame["code"])
         check("the station master covers the index",
-              m.n > 0 and m.n_unlocated < m.n,
-              f"{m.n:,} codes, {m.n_unlocated:,} without coordinates")
+              not missing_codes and m.n > 0 and m.n_unlocated < m.n,
+              f"{m.n:,} codes, {m.n_unlocated:,} without coordinates; "
+              f"{len(missing_codes)} missing")
 
     # --- the manifest: what the serving path is allowed to read -----------
     #
